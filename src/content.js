@@ -36,7 +36,7 @@ export function isLink(url) {
   try { return new URL(url).protocol === "https:"; } catch { return false; }
 }
 
-function cleanField(f, value, where) {
+export function cleanField(f, value, where) {
   const label = where ? `${where}: ${f.label}` : f.label;
   switch (f.kind) {
     case "text": {

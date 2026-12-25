@@ -21,15 +21,36 @@
     </section>
 
     <div id="workspace" hidden>
-      <form id="editor" novalidate>
-        <header class="bar">
-          <strong>Site editor</strong>
-          <span id="who"></span>
+      <nav class="side" aria-label="Editor">
+        <strong>Site editor</strong>
+        <div id="areas"></div>
+        <div class="account">
           <a href="/" target="_blank" rel="noopener">View site</a>
+          <span id="who"></span>
           <button type="button" id="logout">Sign out</button>
-        </header>
-        <nav aria-label="Editor" id="tabs"></nav>
-        <div id="fields"></div>
+        </div>
+      </nav>
+      <form id="editor" novalidate>
+        <div id="searchBox" role="search">
+          <label for="search">Find a setting</label>
+          <input type="search" id="search" autocomplete="off" placeholder="logo, phone, price…">
+          <ul id="results" hidden></ul>
+          <p class="sr-only" id="searchStatus" role="status"></p>
+        </div>
+        <section class="guide" id="guide" aria-labelledby="guideTitle">
+          <h2 id="guideTitle">Welcome to your site editor</h2>
+          <ol>
+            <li><strong>Click anything in the preview</strong>, such as the logo or a headline, to jump to its settings. Or use the list on the left, or the search box above.</li>
+            <li><strong>Changes save to a draft.</strong> Visitors see nothing until you press Publish.</li>
+            <li><strong>Nothing gets lost.</strong> History has every older version, and can bring it back.</li>
+            <li><strong>Rather just ask?</strong> Tell the Assistant what to change, and drop in pictures.</li>
+          </ol>
+          <button type="button" id="guideDone" class="primary">Got it</button>
+        </section>
+        <div id="panel">
+          <h1 id="areaTitle"></h1>
+          <div id="fields"></div>
+        </div>
         <datalist id="links"></datalist>
         <footer class="savebar">
           <p class="message" id="saveMessage" role="status"></p>
@@ -38,9 +59,15 @@
           <button type="button" class="primary" id="publish">Publish</button>
         </footer>
       </form>
-      <section id="preview" aria-label="Preview of the draft">
+      <section id="preview" aria-label="Preview">
         <div class="previewbar">
-          <strong>Draft preview</strong>
+          <strong id="previewTitle" role="status">Draft preview</strong>
+          <label class="check"><input type="checkbox" id="clickMode" checked> Click to edit</label>
+          <div role="group" aria-label="Version shown" id="versions" hidden>
+            <button type="button" id="seeVersion" aria-pressed="true">This version</button>
+            <button type="button" id="seeLive" aria-pressed="false">Live site</button>
+            <button type="button" id="seeDraft">Back to the draft</button>
+          </div>
           <div role="group" aria-label="Preview size">
             <button type="button" data-width="1280" aria-pressed="true">Desktop</button>
             <button type="button" data-width="390" aria-pressed="false">Mobile</button>

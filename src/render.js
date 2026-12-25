@@ -362,7 +362,7 @@ export function renderNotFound(response, { rev, content }) {
   return brand(new HTMLRewriter(), content.theme, `/theme.css?v=${rev}`).transform(response);
 }
 
-export function renderPage(template, page, { rev, content: c }, headers, isLink, themeHref = `/theme.css?v=${rev}`) {
+export function renderPage(template, page, { rev, content: c }, headers, isLink, preview = "") {
   const pages = c.pages.filter((p) => !p.hidden || p === page);
   const guitars = visible(c);
   const anchors = anchorsOf(page, guitars);
@@ -376,7 +376,11 @@ export function renderPage(template, page, { rev, content: c }, headers, isLink,
     number: () => String(++count).padStart(2, "0"),
     takeH1: () => { const was = h1; h1 = false; return was; },
   };
-  const main = sections.map((s) => RENDER[s.type](s, ctx)).join("\n");
+  // In the preview each section says which one it is, so a click on it can open its editor.
+  const main = sections.map((s) => {
+    const drawn = RENDER[s.type](s, ctx);
+    return preview ? drawn.replace("<section", `<section data-section="${s.id}"`) : drawn;
+  }).join("\n");
 
   const { site, footer } = c;
   const canonical = ORIGIN + pagePath(page);
@@ -387,7 +391,7 @@ export function renderPage(template, page, { rev, content: c }, headers, isLink,
   const heroImage = hero?.showGuitars && guitars.length ? guitars[0].hero || guitars[0].photo : null;
 
   let jsonLd = "";
-  const rewriter = brand(new HTMLRewriter(), c.theme, themeHref)
+  const rewriter = brand(new HTMLRewriter(), c.theme, preview || `/theme.css?v=${rev}`)
     .on("title", { element: (el) => { el.setInnerContent(page.title); } })
     .on('meta[name="description"], meta[property="og:description"], meta[name="twitter:description"]', setAttr("content", page.description))
     .on('meta[property="og:title"], meta[name="twitter:title"]', setAttr("content", shareTitle))
@@ -440,16 +444,17 @@ export function renderPage(template, page, { rev, content: c }, headers, isLink,
 }
 
 /**
- * A page from the draft, served at /admin/preview?page=<id>: relative URLs are made absolute,
+ * A page from the draft or an older version, served at /admin/preview?page=<id>&version=<name>: relative URLs are made absolute,
  * photos come from /admin/media (which also serves unpublished ones) and links between
  * pages stay inside the preview.
  */
-export function renderPreview(template, page, content, headers, isLink) {
+export function renderPreview(template, page, content, version, headers, isLink) {
+  const suffix = version === "draft" ? "" : `&version=${version}`;
   const asset = (url) => (url.startsWith("/media/") ? `/admin${url}` : /^(\/|#|[a-z]+:)/i.test(url) || !url ? url : `/${url}`);
   const href = (url) => {
     const [path, hash] = url.split("#");
     const target = path.startsWith("/") && content.pages.find((p) => pagePath(p) === path);
-    return target ? `/admin/preview?page=${target.id}${hash ? `#${hash}` : ""}` : asset(url);
+    return target ? `/admin/preview?page=${target.id}${suffix}${hash ? `#${hash}` : ""}` : asset(url);
   };
   const rewriter = new HTMLRewriter();
   for (const [name, fix] of [["src", asset], ["href", href], ["data-img", asset], ["data-full", asset]]) {
@@ -458,7 +463,7 @@ export function renderPreview(template, page, content, headers, isLink) {
   rewriter.on("[srcset]", {
     element: (el) => { el.setAttribute("srcset", el.getAttribute("srcset").split(",").map((part) => asset(part.trim())).join(", ")); },
   });
-  return rewriter.transform(renderPage(template, page, { content }, headers, isLink, "/admin/preview-theme.css"));
+  return rewriter.transform(renderPage(template, page, { content }, headers, isLink, `/admin/preview-theme.css?version=${version}`));
 }
 
 /* ---------- theme stylesheet ---------- */
@@ -518,7 +523,10 @@ export function renderTheme({ theme, ...c }) {
 
 /** Draft colours, and no scroll-in animations: the preview reloads on every edit. */
 export const renderPreviewTheme = (c) =>
-  `${renderTheme(c).replaceAll('url("/media/', 'url("/admin/media/')}\n.reveal { opacity: 1 !important; transform: none !important; transition: none !important; animation: none !important; }`;
+  `${renderTheme(c).replaceAll('url("/media/', 'url("/admin/media/')}\n.reveal { opacity: 1 !important; transform: none !important; transition: none !important; animation: none !important; }
+/* the editor sets this class while a click opens the matching form */
+.click-to-edit * { cursor: pointer !important; }
+.click-to-edit body *:hover:not(:has(:hover)) { outline: 3px solid #edc37f !important; outline-offset: 3px; }`;
 
 export function renderSitemap({ savedAt, content }) {
   const guitars = visible(content);

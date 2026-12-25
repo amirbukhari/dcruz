@@ -22,6 +22,8 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "dcruzguitars", "database_id": "9f55eafb-4828-4e26-b189-1328a096d6a5" }
   ],
+  // Workers AI, for the Assistant in /admin. No API key: it is billed to this Cloudflare account.
+  "ai": { "binding": "AI" },
   "routes": [
     { "pattern": "dcruzguitars.com", "custom_domain": true },
     { "pattern": "www.dcruzguitars.com", "custom_domain": true }

@@ -2,43 +2,29 @@
 // and panels are redrawn from it when items are added, moved or removed. Every edit is
 // saved to the server-side draft, which the preview renders. Visitors see it on Publish.
 // The forms are generated from schema.js, which the Worker also validates against.
+import {
+  addGuitar, addPage, addSection, addToMenu, move, nameGuitars, onlyFeatured, pageLabel, plain, removePage, sectionLabel, setPhoto, setSlug,
+} from "./edit.js";
+import { assistantPanel } from "./assistant.js";
+import { historyPanel } from "./history.js";
+import { locate } from "./locate.js";
 import { blank, CONTACT, FOOTER, GUITAR, PAGE, SECTIONS, SITE, THEME } from "./schema.js";
+import { search } from "./search.js";
+import { $, api, button, changeList, confirmPublish, el, heading, hint, labelled, row, say, select, statusLine } from "./ui.js";
 
-const $ = (id) => document.getElementById(id);
 let content = null;
-let defaults = null; // the original site, for the Reset tab
+let defaults = null; // the original site, for starting over
 let pageId = "home"; // the page being edited and previewed
-let tab = "Pages";
+let area = "pages"; // the open part of the left navigation
 let version = 0; // of the draft on the server
 let hasDraft = false;
 let dirty = false; // edits not yet saved to the draft
 let saving = null; // the save in flight
 let timer = 0;
 let uploads = 0;
-let busy = false; // publishing or discarding
+let busy = false; // publishing, discarding, restoring, or the Assistant is working
+let viewing = null; // the older version in the preview, as { name, title, live }, or null for the draft
 
-async function api(method, path, body, type) {
-  const headers = { "X-Dcruz-Admin": "1" };
-  if (body) headers["Content-Type"] = type || "application/json";
-  let response;
-  try {
-    response = await fetch("/admin/api/" + path, { method, headers, body });
-  } catch {
-    throw new Error("Could not reach the site. Check your connection and try again.");
-  }
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const error = new Error(data.error || "Something went wrong. Please try again.");
-    error.status = response.status;
-    throw error;
-  }
-  return data;
-}
-
-function say(id, message, isError) {
-  $(id).textContent = message;
-  $(id).classList.toggle("error", Boolean(isError));
-}
 function buttons() {
   $("publish").disabled = $("discard").disabled = busy || uploads > 0 || !(hasDraft || dirty);
 }
@@ -69,7 +55,7 @@ function saveDraft() {
         }
         hasDraft = true;
         say("saveMessage", "Draft saved. Not on the website until you publish.");
-        refreshPreview();
+        if (!viewing) refreshPreview();
       }
     } catch (err) {
       say("saveMessage", err.message, true);
@@ -85,7 +71,7 @@ function saveDraft() {
 
 /* ---------- preview ---------- */
 
-const frames = [0, 1].map(() => el("iframe", { title: "Preview of the draft" }));
+const frames = [0, 1].map(() => el("iframe", { title: "Preview" }));
 let front = 0;
 let loading = false;
 let stale = false;
@@ -115,10 +101,55 @@ function refreshPreview() {
     frames[front].inert = false;
     frames[1 - front].inert = true;
     loading = false;
+    watchClicks(next);
     if (stale) { stale = false; refreshPreview(); }
   };
-  next.contentWindow.location.replace("/admin/preview?page=" + encodeURIComponent(pageId));
+  const version = viewing ? `&version=${viewing.live ? "live" : viewing.name}` : "";
+  next.contentWindow.location.replace(`/admin/preview?page=${encodeURIComponent(pageId)}${version}`);
 }
+
+/* Click-to-edit. The listener sits outside the page's own scripts and runs before them. */
+let clickToEdit = true;
+function showClickMode() {
+  for (const frame of frames) frame.contentDocument?.documentElement.classList.toggle("click-to-edit", clickToEdit && !viewing);
+  $("clickMode").checked = clickToEdit;
+  $("clickMode").parentElement.hidden = Boolean(viewing);
+}
+function watchClicks(frame) {
+  const page = frame.contentWindow;
+  if (!page.location.pathname.startsWith("/admin/preview")) return;
+  showClickMode();
+  page.addEventListener("click", (event) => {
+    if (!clickToEdit || viewing || busy || !event.target.closest) return;
+    if (event.target.closest(".nav-toggle")) return; // opens the menu on phones
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    // the frame may have been browsed to another page than the one in the editor
+    goTo(locate(event.target, content, new URLSearchParams(page.location.search).get("page") || pageId));
+  }, true);
+}
+$("clickMode").addEventListener("change", () => { clickToEdit = $("clickMode").checked; showClickMode(); });
+
+/** Shows an older version (or with null the draft again) in the preview. */
+function view(name, title, bringUp) {
+  const next = name ? { name, title, live: false } : null;
+  if (bringUp) showPreview(true);
+  if (!next && !viewing) return;
+  if (next && viewing?.name === name && !viewing.live) return;
+  viewing = next;
+  viewChanged();
+}
+function viewChanged() {
+  $("previewTitle").textContent = viewing ? (viewing.live ? "Live site" : viewing.title) : "Draft preview";
+  $("versions").hidden = !viewing;
+  $("seeVersion").setAttribute("aria-pressed", String(Boolean(viewing) && !viewing.live));
+  $("seeLive").setAttribute("aria-pressed", String(Boolean(viewing?.live)));
+  showClickMode();
+  refreshPreview();
+}
+$("seeVersion").addEventListener("click", () => { viewing.live = false; viewChanged(); });
+$("seeLive").addEventListener("click", () => { viewing.live = true; viewChanged(); });
+$("seeDraft").addEventListener("click", () => view(null));
 
 /** Lays the page out at a real desktop or phone width, then scales it to fit the pane. */
 function fitPreview() {
@@ -147,39 +178,18 @@ const showPreview = (on) => {
 $("showPreview").addEventListener("click", () => showPreview(true));
 $("hidePreview").addEventListener("click", () => showPreview(false));
 
-/* ---------- small DOM builders ---------- */
+/* ---------- form pieces ---------- */
 
-function el(tag, props, ...children) {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children.filter(Boolean));
-  return node;
-}
-let nextId = 0;
-function labelled(label, input, hintText) {
-  input.id = "f" + nextId++;
-  const note = hintText && el("p", { className: "hint", id: input.id + "h", textContent: hintText });
-  if (note) input.setAttribute("aria-describedby", note.id);
-  return el("div", { className: "field" }, el("label", { htmlFor: input.id, textContent: label }), input, note);
-}
-function button(label, onClick, className = "") {
-  const node = el("button", { type: "button", textContent: label, className });
-  node.addEventListener("click", onClick);
-  return node;
-}
 function check(label, checked, onChange) {
   const input = el("input", { type: "checkbox", checked });
   input.addEventListener("change", () => { onChange(input.checked); touch(); });
   return el("label", { className: "check" }, input, label);
 }
-function select(options, value, onChange) {
-  const input = el("select", {}, ...options.map(([v, label]) => el("option", { value: v, textContent: label })));
-  input.value = value;
-  input.addEventListener("change", () => onChange(input.value));
-  return input;
+/** Marks a node so goTo() can find it. */
+function keyed(key, node) {
+  node.dataset.key = key;
+  return node;
 }
-const hint = (textContent) => el("p", { className: "hint", textContent });
-const row = (...children) => el("div", { className: "row" }, ...children);
-const plain = (text) => String(text || "").replace(/\*/g, "").replace(/\s+/g, " ").trim();
 
 /* ---------- uploads ---------- */
 
@@ -235,18 +245,20 @@ async function upload(input, status, work) {
     buttons();
   }
 }
-function statusLine() {
-  const status = el("p", { className: "message" });
-  status.setAttribute("role", "status");
-  return status;
+/** Uploads a photo or font and returns what the content stores for it. */
+async function store(file) {
+  if (/\.woff2$/i.test(file.name)) return api("POST", "photos", file, "font/woff2");
+  const { blob, width, height } = await shrink(file);
+  return api("POST", `photos?w=${width}&h=${height}`, blob, blob.type);
 }
 
 function photoField(f, obj) {
   const image = el("img", { alt: "" });
-  const removeButton = f.required ? null : button("Remove", () => { obj[f.key] = null; show(); touch(); });
+  const removeButton = f.required ? null : button(f.standard ? "Use the original" : "Remove", () => { obj[f.key] = null; show(); touch(); });
   const show = () => {
     const p = obj[f.key];
     if (p) image.src = p.src.startsWith("/") ? "/admin" + p.src : "/" + p.src;
+    else if (f.standard) image.src = f.standard; // what the site shows while this is empty
     else image.removeAttribute("src");
     if (removeButton) removeButton.hidden = !p;
   };
@@ -254,14 +266,12 @@ function photoField(f, obj) {
   const input = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp" });
   const status = statusLine();
   input.addEventListener("change", () => upload(input, status, async (file) => {
-    const { blob, width, height } = await shrink(file);
-    obj[f.key] = await api("POST", `photos?w=${width}&h=${height}`, blob, blob.type);
-    if ("hero" in obj && f.key === "photo") obj.hero = null; // the original guitars have a separate hero cut-out
+    setPhoto(obj, f.key, await store(file));
     show();
   }));
   const wrapped = labelled(f.label, input, f.hint);
   wrapped.append(status, ...(removeButton ? [removeButton] : []));
-  return el("div", { className: "field photo" }, image, wrapped);
+  return el("div", { className: f.standard ? "field photo wide" : "field photo" }, image, wrapped);
 }
 
 function fontField(f, obj) {
@@ -269,7 +279,7 @@ function fontField(f, obj) {
   const status = statusLine();
   if (obj[f.key]) status.textContent = "A font is uploaded.";
   input.addEventListener("change", () => upload(input, status, async (file) => {
-    obj[f.key] = (await api("POST", "photos", file, "font/woff2")).src;
+    obj[f.key] = (await store(file)).src;
   }));
   const wrapped = labelled(f.label, input, f.hint);
   wrapped.append(status);
@@ -280,35 +290,35 @@ function fontField(f, obj) {
 
 /** One field. `changed(f)` runs after each edit, `redraw()` rebuilds the surrounding item. */
 function field(f, obj, changed, redraw) {
-  const store = (value) => { obj[f.key] = value; touch(); changed(f); };
+  const put = (value) => { obj[f.key] = value; touch(); changed(f); };
   switch (f.kind) {
     case "photo": return photoField(f, obj);
     case "font": return fontField(f, obj);
     case "list": return el("div", { className: "field" }, el("h3", { textContent: f.label }), itemList(obj[f.key], f));
     case "bool": return check(f.label, obj[f.key], (on) => { obj[f.key] = on; changed(f); });
-    case "select": return labelled(f.label, select(f.options, obj[f.key], store), f.hint);
+    case "select": return labelled(f.label, select(f.options, obj[f.key], put), f.hint);
     case "lines": {
       const input = el("textarea", { rows: 5, value: obj[f.key].join("\n") });
-      input.addEventListener("input", () => store(input.value.split("\n").filter((line) => line.trim())));
+      input.addEventListener("input", () => put(input.value.split("\n").filter((line) => line.trim())));
       return labelled(f.label, input, f.hint);
     }
     case "colour": {
       const input = el("input", { type: "color", value: obj[f.key] || "#000000" });
-      input.addEventListener("input", () => store(input.value));
+      input.addEventListener("input", () => put(input.value));
       if (!f.optional) return labelled(f.label, input, f.hint);
       if (obj[f.key]) {
         const wrapped = labelled(f.label, input, f.hint);
-        wrapped.append(button("Remove", () => { store(""); redraw(); }));
+        wrapped.append(button("Remove", () => { put(""); redraw(); }));
         return wrapped;
       }
-      return el("div", { className: "field" }, button("Add a " + f.label.toLowerCase(), () => { store("#caa04a"); redraw(); }));
+      return el("div", { className: "field" }, button("Add a " + f.label.toLowerCase(), () => { put("#caa04a"); redraw(); }));
     }
     case "number": case "url": case "text": {
       const input = f.rows ? el("textarea", { rows: f.rows }) : el("input", { type: f.kind === "number" ? "number" : "text" });
       input.value = obj[f.key] ?? "";
       if (f.kind === "url") input.setAttribute("list", "links");
       if (f.code) { input.className = "code"; input.spellcheck = false; }
-      input.addEventListener("input", () => store(f.kind === "number" && input.value !== "" ? Number(input.value) : input.value));
+      input.addEventListener("input", () => put(f.kind === "number" && input.value !== "" ? Number(input.value) : input.value));
       return labelled(f.label, input, f.hint);
     }
   }
@@ -316,7 +326,7 @@ function field(f, obj, changed, redraw) {
 
 function fields(schema, obj, changed = () => {}, redraw = () => {}) {
   return el("div", { className: "fields" }, ...schema.filter((f) => !f.internal).map((f) => {
-    const node = field(f, obj, changed, redraw);
+    const node = keyed(f.key, field(f, obj, changed, redraw));
     if (f.half) node.classList.add("half");
     return node;
   }));
@@ -325,6 +335,7 @@ function fields(schema, obj, changed = () => {}, redraw = () => {}) {
 /* ---------- lists of collapsible items ---------- */
 
 const open = new WeakSet(); // items left open, so redraws don't close them
+const nodes = new WeakMap(); // where each item is on screen, for goTo()
 
 /**
  * options: noun, title(item), body(item, retitle, redraw), onOpen(item), onRemove(item), empty.
@@ -337,14 +348,13 @@ function listBox(items, options) {
       const summary = el("summary");
       const retitle = () => { summary.textContent = options.title(item); };
       retitle();
-      const move = (to) => {
-        items.splice(i, 1);
-        items.splice(to, 0, item);
+      const shift = (to) => {
+        move(items, item, to);
         touch();
         redraw();
       };
-      const up = button("Move up", () => move(i - 1));
-      const down = button("Move down", () => move(i + 1));
+      const up = button("Move up", () => shift(i - 1));
+      const down = button("Move down", () => shift(i + 1));
       up.disabled = i === 0;
       down.disabled = i === items.length - 1;
       const remove = button("Remove", () => {
@@ -354,6 +364,7 @@ function listBox(items, options) {
         redraw();
       }, "danger");
       const node = el("details", { className: "item", open: open.has(item) }, summary);
+      nodes.set(item, node);
       const fill = () => {
         if (node.childElementCount === 1) node.append(el("div", {}, options.body(item, retitle, redraw), row(up, down, remove)));
       };
@@ -369,6 +380,14 @@ function listBox(items, options) {
   };
   redraw();
   return { box, redraw };
+}
+
+/** One collapsible box around the settings in `obj`. */
+function settingsBox(title, obj, ...children) {
+  const node = el("details", { className: "item", open: open.has(obj) }, el("summary", { textContent: title }), el("div", {}, ...children));
+  node.addEventListener("toggle", () => (node.open ? open.add(obj) : open.delete(obj)));
+  nodes.set(obj, node);
+  return node;
 }
 
 /** A list described by the schema, with an Add button. */
@@ -394,18 +413,7 @@ function itemList(items, f) {
 
 /* ---------- pages and sections ---------- */
 
-const slugify = (text) => text.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
-function unused(base, taken) {
-  let name = base;
-  for (let n = 2; taken.includes(name); n++) name = `${base}-${n}`;
-  return name;
-}
 const currentPage = () => content.pages.find((p) => p.id === pageId) || content.pages[0];
-const pageLabel = (p) => (p.slug === "" && p === content.pages[0] ? "Home" : plain(p.title) || "Untitled page");
-const sectionLabel = (s) => {
-  const words = plain(s.title || s.eyebrow || "");
-  return SECTIONS[s.type].label + (words ? `: ${words.length > 50 ? words.slice(0, 50) + "…" : words}` : "");
-};
 
 function openPage(id) {
   pageId = id;
@@ -417,8 +425,8 @@ function openPage(id) {
 /** Suggestions for every link field: all pages, and the sections on them. */
 function drawLinks() {
   $("links").replaceChildren(...content.pages.flatMap((p, i) => [
-    ...(i ? [el("option", { value: "/" + p.slug, label: "Page: " + pageLabel(p) })] : [el("option", { value: "/", label: "Home page" })]),
-    ...p.sections.filter((s) => s.type !== "ticker").map((s) => el("option", { value: "#" + s.id, label: `${pageLabel(p)}, ${sectionLabel(s)}` })),
+    ...(i ? [el("option", { value: "/" + p.slug, label: "Page: " + pageLabel(content, p) })] : [el("option", { value: "/", label: "Home page" })]),
+    ...p.sections.filter((s) => s.type !== "ticker").map((s) => el("option", { value: "#" + s.id, label: `${pageLabel(content, p)}, ${sectionLabel(s)}` })),
   ]));
 }
 
@@ -428,59 +436,55 @@ function sectionBody(section, retitle) {
   const hide = check("Hide this section", section.hidden, (on) => { section.hidden = on; retitle(); });
   return el("div", {}, type.note && hint(type.note), body, hide,
     section.type !== "ticker" && hint(`To link here, use #${section.id}`),
-    section.type === "guitars" && hint("The guitars themselves are in the Guitars tab."));
+    section.type === "guitars" && hint("The guitars themselves are under Guitars on the left."));
 }
 
 function pagesPanel() {
   const page = currentPage();
   const home = page === content.pages[0];
-  const picker = labelled("Page", select(content.pages.map((p) => [p.id, pageLabel(p) + (p.hidden ? " (hidden)" : "")]), page.id, openPage));
-  const addPage = button("Add a page", () => {
-    const slug = unused("new-page", content.pages.map((p) => p.slug));
-    const added = { id: unused(slug, content.pages.map((p) => p.id)), slug, hidden: false, ...blank(PAGE), title: "New page", sections: [newSection("text")] };
-    added.sections[0].title = "New page";
-    content.pages.push(added);
+  const optionLabel = (p) => pageLabel(content, p) + (p.hidden ? " (hidden)" : "");
+  const picker = labelled("Page you are editing", select(content.pages.map((p) => [p.id, optionLabel(p)]), page.id, openPage));
+  const newPageButton = keyed("addPage", button("Add a page", () => {
+    const added = addPage(content);
     touch();
     openPage(added.id);
-  });
+  }));
 
-  const settings = el("details", { className: "item", open: open.has(page) }, el("summary", { textContent: "Page title, address and SEO" }));
-  settings.addEventListener("toggle", () => (settings.open ? open.add(page) : open.delete(page)));
   const relabel = () => {
-    picker.querySelector(`option[value="${page.id}"]`).textContent = pageLabel(page) + (page.hidden ? " (hidden)" : "");
+    picker.querySelector(`option[value="${page.id}"]`).textContent = optionLabel(page);
     drawLinks();
   };
-  const inside = el("div", {}, fields(PAGE, page, relabel));
+  const seoLink = button("Google title and description", () => goTo({ area: "seo", items: [page] }));
+  const inside = [];
   if (!home) {
     const slug = el("input", { type: "text", value: page.slug });
     slug.addEventListener("change", () => {
-      const before = "/" + page.slug;
-      page.slug = slug.value = slugify(slug.value) || page.slug;
-      // keep the menu pointing at the page when its address changes
-      for (const item of content.site.menu) if (item.link === before) item.link = "/" + page.slug;
+      setSlug(content, page, slug.value);
+      slug.value = page.slug;
       touch();
       drawLinks();
     });
-    inside.append(
+    inside.push(
+      fields(PAGE.filter((f) => f.key === "title"), page, relabel),
       labelled("Address", slug, "What comes after dcruzguitars.com/ (small letters, numbers and dashes)."),
       check("Hide this page from visitors", page.hidden, (on) => { page.hidden = on; relabel(); }),
       row(
         button("Add to the menu", () => {
-          if (content.site.menu.some((m) => m.link === "/" + page.slug)) { say("saveMessage", "This page is already in the menu."); return; }
-          content.site.menu.push({ label: pageLabel(page).slice(0, 60), link: "/" + page.slug });
+          if (!addToMenu(content, page)) { say("saveMessage", "This page is already in the menu."); return; }
           touch();
+          draw();
         }),
+        seoLink,
         button("Delete this page", () => {
-          if (!confirm(`Delete “${pageLabel(page)}” and everything on it? It leaves the site when you publish.`)) return;
-          content.pages = content.pages.filter((p) => p !== page);
-          content.site.menu = content.site.menu.filter((m) => m.link !== "/" + page.slug);
+          if (!confirm(`Delete “${pageLabel(content, page)}” and everything on it? It leaves the site when you publish.`)) return;
+          removePage(content, page);
           touch();
           openPage(content.pages[0].id);
         }, "danger"),
       ),
     );
   }
-  settings.append(inside);
+  const settings = home ? row(seoLink) : settingsBox("Page title, address and visibility", page, ...inside);
 
   const { box } = listBox(page.sections, {
     noun: "section",
@@ -492,27 +496,27 @@ function pagesPanel() {
   let type = "text";
   const choice = labelled("New section", select(Object.entries(SECTIONS).map(([key, { label }]) => [key, label]), type, (v) => { type = v; }));
   const add = button("Add section", () => {
-    const { anchor, single, label } = SECTIONS[type];
-    if ((anchor || single) && page.sections.some((s) => s.type === type)) {
-      say("saveMessage", `This page already has a “${label}” section.`, true);
+    const section = addSection(content, page, type);
+    if (!section) {
+      say("saveMessage", `This page already has a “${SECTIONS[type].label}” section.`, true);
       return;
     }
-    const section = newSection(type);
-    page.sections.push(section);
     open.add(section);
     scrollTarget = section.id;
     touch();
     draw();
   });
-  return [picker, row(addPage), settings, el("h2", { textContent: "Sections" }), box, el("div", { className: "addbar" }, choice, add)];
+  return [
+    hint("Click anything in the preview to jump to its settings, or open a section below."),
+    picker, row(newPageButton), settings,
+    settingsBox("Menu (top of every page)", content.site, fields(SITE, content.site)),
+    heading("Sections on this page"), box, keyed("addSection", el("div", { className: "addbar" }, choice, add)),
+    heading("Bottom of every page"),
+    settingsBox("Footer", content.footer, fields(FOOTER, content.footer), hint("The email, phone and social links there come from Contact.")),
+  ];
 }
 
-function newSection(type) {
-  const taken = content.pages.flatMap((p) => p.sections.map((s) => s.id));
-  return { id: SECTIONS[type].anchor || unused(`${type}-1`, taken), type, hidden: false, ...blank(SECTIONS[type].fields) };
-}
-
-/* ---------- the other tabs ---------- */
+/* ---------- the other areas ---------- */
 
 function guitarsPanel() {
   const f = {
@@ -522,108 +526,275 @@ function guitarsPanel() {
     body: (g, retitle, redraw) => fields(GUITAR, g, (changed) => {
       retitle();
       if (changed.key === "featured" && g.featured) {
-        for (const other of content.guitars) if (other !== g) other.featured = false;
+        onlyFeatured(content, g);
         redraw();
       }
     }, redraw),
   };
   const { box, redraw } = listBox(content.guitars, f);
   const add = button("Add a guitar", () => {
-    const guitar = { id: "", ...blank(GUITAR) };
-    content.guitars.push(guitar);
+    const guitar = addGuitar(content);
     open.add(guitar);
     touch();
     redraw();
     box.lastElementChild.querySelector("input").focus();
   });
-  return [hint("This order is used by the picker in the hero. The guitars grid always runs from lowest to highest price."), box, row(add)];
+  return [hint("This order is used by the picker in the hero. The guitars grid always runs from lowest to highest price."), box, keyed("addGuitar", row(add))];
 }
 
-function resetPanel() {
-  const reset = (question, apply) => () => {
-    if (!confirm(`${question} This changes the draft only: check the preview, then publish, or discard to undo.`)) return;
+/** Buttons that put parts of the original site back into the draft. */
+function resetButton(label, question, apply, className) {
+  return button(label, () => {
+    if (!confirm(`${question} This changes the draft only: check the preview, then publish.`)) return;
     apply(structuredClone(defaults));
     touch();
+    view(null);
     openPage(content.pages[0].id);
     say("saveMessage", "Reset in the draft.");
-  };
+  }, className);
+}
+
+function brandPanel() {
+  const part = (...kinds) => fields(THEME.filter((f) => kinds.includes(f.kind)), content.theme);
   return [
-    hint("Go back to the original site. Nothing changes for visitors until you publish."),
-    row(button("Reset colours, fonts and logo", reset("Reset the theme?", (d) => { content.theme = d.theme; }))),
-    row(button("Reset the home page layout", reset("Put the home page back to its original sections and text?", (d) => { content.pages[0] = d.pages[0]; }))),
-    row(button("Reset menu and footer", reset("Reset the menu and footer?", (d) => { content.site = d.site; content.footer = d.footer; }))),
-    row(button("Reset to default", reset("Reset the whole site, including guitars, contact details and added pages?", (d) => { content = d; }), "danger")),
+    heading("Logo"), part("photo"),
+    heading("Colours"), part("colour"),
+    heading("Fonts"), part("select", "font"),
+    row(resetButton("Put the original logo, colours and fonts back", "Reset the brand?", (d) => { content.theme = d.theme; })),
   ];
 }
 
-const TABS = {
-  Pages: pagesPanel,
-  Guitars: guitarsPanel,
-  "Menu & footer": () => [fields(SITE, content.site), el("h2", { textContent: "Footer" }), fields(FOOTER, content.footer)],
-  Contact: () => [fields(CONTACT, content.contact)],
-  Theme: () => [fields(THEME, content.theme)],
-  Reset: resetPanel,
+const seoPanel = () => [
+  hint("How each page looks in Google results, in the browser tab, and when someone shares a link."),
+  ...content.pages.map((page) => settingsBox(pageLabel(content, page) + (page.hidden ? " (hidden)" : ""), page, fields(PAGE, page, drawLinks))),
+];
+
+function historyArea() {
+  return [
+    ...historyPanel({
+      view,
+      hasDraft: () => hasDraft || dirty,
+      change: (path, body, message) => finish(async () => {
+        await saveDraft();
+        replaceContent(await api("POST", path, JSON.stringify({ version, ...body })));
+        say("saveMessage", message);
+      }),
+    }),
+    heading("Start over"),
+    keyed("reset", el("div", {}, hint("Go back to the original site, in part or completely. Nothing changes for visitors until you publish."),
+      row(
+        resetButton("Reset the home page", "Put the home page back to its original sections and text?", (d) => { content.pages[0] = d.pages[0]; }),
+        resetButton("Reset menu and footer", "Reset the menu and footer?", (d) => { content.site = d.site; content.footer = d.footer; }),
+        resetButton("Reset everything to default", "Reset the whole site, including guitars, contact details and added pages?", (d) => { content = d; }, "danger"),
+      ))),
+  ];
+}
+
+const assistant = assistantPanel({
+  upload: store,
+  async send(messages, files) {
+    if (busy || uploads) throw new Error("Wait for the current change to finish, then try again.");
+    let answer;
+    await finish(async () => {
+      await saveDraft();
+      answer = await api("POST", "assistant", JSON.stringify({ version, messages, files }));
+      if (answer.changes.length) {
+        replaceContent(answer);
+        say("saveMessage", "Draft saved. Not on the website until you publish.");
+      }
+    }, true);
+    return answer;
+  },
+});
+
+const HELP = {
+  assistant: "Tell it what you want changed, such as “set this as the logo”, and drop in pictures. It only changes the draft.",
+  pages: "The words, photos and order of everything on each page, plus the menu at the top and the footer at the bottom. You can add, hide and delete pages and sections here.",
+  brand: "The logo, the colours and the fonts, for the whole site at once.",
+  guitars: "Every guitar with its photo, price and details. Tick “Hide from the website” when one is sold.",
+  contact: "Your email, phone, location and social links. Enquiries from the contact form go to the email here.",
+  seo: "The title and short text people see in Google and when they share a link.",
+  history: "Every edit and every published version. Look at an old one, compare it, bring it back, or start over from the original site.",
+};
+const helpPanel = () => [
+  heading("How it works"),
+  el("ol", { className: "steps" }, ...[
+    "Change something. Click it in the preview, find it on the left, or type a word like “logo” in the search box.",
+    "It is saved as a draft right away. Only people who can sign in here see it.",
+    "Check the preview in Desktop and Mobile, then press Publish to put it on the website.",
+    "Changed your mind? “Discard draft” goes back to what is live, and History has every older version.",
+  ].map((textContent) => el("li", { textContent }))),
+  heading("What is where"),
+  ...Object.entries(HELP).map(([name, text]) => el("div", { className: "help" }, button(AREAS[name].label, () => goTo({ area: name })), el("p", { textContent: text }))),
+  row(button("Show the welcome guide again", () => { showGuide(true); scrollTo(0, 0); })),
+];
+
+const AREAS = {
+  pages: { label: "Pages & Sections", panel: pagesPanel },
+  brand: { label: "Brand", detail: "Logo, colours, fonts", panel: brandPanel },
+  guitars: { label: "Guitars", panel: guitarsPanel },
+  contact: { label: "Contact", panel: () => [fields(CONTACT, content.contact)] },
+  seo: { label: "SEO", detail: "Google and sharing", panel: seoPanel },
+  history: { label: "History", detail: "Old versions, undo", panel: historyArea },
+  assistant: { label: "Assistant", detail: "Ask for a change", panel: () => assistant.nodes },
+  help: { label: "Help", panel: helpPanel },
 };
 
 function draw() {
-  $("tabs").replaceChildren(...Object.keys(TABS).map((name) => {
-    const node = button(name, () => { tab = name; draw(); scrollTo(0, 0); });
-    if (name === tab) node.setAttribute("aria-current", "true");
+  $("areas").replaceChildren(...Object.entries(AREAS).map(([name, { label, detail }]) => {
+    const node = button("", () => { goTo({ area: name }); });
+    node.append(el("span", { textContent: label }), ...(detail ? [el("small", { textContent: detail })] : []));
+    node.dataset.area = name;
+    if (name === area) node.setAttribute("aria-current", "page");
     return node;
   }));
   drawLinks();
-  $("fields").replaceChildren(...TABS[tab]());
+  $("areaTitle").textContent = AREAS[area].label;
+  $("fields").replaceChildren(...AREAS[area].panel());
 }
 
-function newGuitarId(name) {
-  return unused("g-" + (slugify(name) || "guitar"), content.guitars.map((g) => g.id));
+/**
+ * Opens a part of the editor and points at one setting. target: { area, page, items, key }:
+ * the page to edit, the collapsed items to open (outermost first), and the field to focus.
+ */
+function goTo({ area: name, page, items = [], key }) {
+  const otherPage = page && page !== pageId && content.pages.some((p) => p.id === page);
+  if (otherPage) { pageId = page; newPage = true; }
+  area = name;
+  items.forEach((item) => open.add(item));
+  document.body.classList.remove("previewing");
+  draw();
+  if (name !== "history" && viewing) view(null);
+  else if (otherPage) refreshPreview();
+  const host = items.length ? nodes.get(items.at(-1)) : $("fields");
+  const node = (key && host?.querySelector(`[data-key="${key}"]`)) || (items.length ? host : null);
+  if (!node) { scrollTo(0, 0); return; }
+  node.scrollIntoView({ block: node.offsetHeight > innerHeight / 2 ? "start" : "center", behavior: "instant" });
+  (node.matches("details") ? node.querySelector("summary") : node.querySelector("input, textarea, select, button"))?.focus({ preventScroll: true });
+  node.classList.add("found");
+  setTimeout(() => node.classList.remove("found"), 2500);
 }
+
+/* ---------- search ---------- */
+
+function drawResults() {
+  const query = $("search").value.trim();
+  const found = content && query ? search(content, query) : [];
+  $("results").hidden = !query;
+  $("results").replaceChildren(...found.map((entry) => {
+    const node = button("", () => { $("search").value = ""; drawResults(); goTo(entry.go); });
+    node.append(el("span", { textContent: entry.label }), el("small", { textContent: entry.where }));
+    return el("li", {}, node);
+  }), ...(found.length || !query ? [] : [el("li", { className: "hint", textContent: "Nothing found. Try another word, or ask the Assistant." })]));
+  say("searchStatus", query ? `${found.length} results` : "");
+}
+$("search").addEventListener("input", drawResults);
+$("searchBox").addEventListener("keydown", (event) => {
+  const options = [...$("results").querySelectorAll("button")];
+  const at = options.indexOf(document.activeElement);
+  if (event.key === "Escape") { $("search").value = ""; drawResults(); $("search").focus(); }
+  else if (event.key === "Enter" && at < 0) { event.preventDefault(); options[0]?.click(); }
+  else if (event.key === "ArrowDown") { event.preventDefault(); options[Math.min(at + 1, options.length - 1)]?.focus(); }
+  else if (event.key === "ArrowUp") { event.preventDefault(); (at > 0 ? options[at - 1] : $("search")).focus(); }
+});
+document.addEventListener("click", (event) => { if (!event.target.closest("#searchBox")) $("results").hidden = true; });
+$("search").addEventListener("focus", drawResults);
+
+/* ---------- first-run guide ---------- */
+
+const GUIDE_KEY = "dcruz-guide-seen";
+function showGuide(on) {
+  $("guide").hidden = !on;
+  try { if (on) localStorage.removeItem(GUIDE_KEY); else localStorage.setItem(GUIDE_KEY, "1"); } catch { /* private window */ }
+}
+$("guideDone").addEventListener("click", () => showGuide(false));
+try { $("guide").hidden = localStorage.getItem(GUIDE_KEY) === "1"; } catch { /* private window */ }
+
+/* ---------- files dropped anywhere go to the Assistant ---------- */
+
+// Without this a missed drop would replace the editor with the picture.
+const carriesFiles = (event) => event.dataTransfer?.types.includes("Files");
+addEventListener("dragover", (event) => {
+  if (!carriesFiles(event) || event.target.matches?.('input[type="file"]')) return;
+  event.preventDefault();
+  document.body.classList.toggle("dropping", Boolean(content));
+});
+addEventListener("dragleave", (event) => { if (!event.relatedTarget) document.body.classList.remove("dropping"); });
+addEventListener("drop", (event) => {
+  document.body.classList.remove("dropping");
+  if (!carriesFiles(event) || event.target.matches?.('input[type="file"]')) return;
+  event.preventDefault();
+  if (!content || busy) return;
+  const files = [...event.dataTransfer.files];
+  if (area !== "assistant") goTo({ area: "assistant" });
+  assistant.add(files);
+});
 
 /* ---------- publish, discard, sign out ---------- */
 
-/** Runs publish or discard with edits saved first and the buttons locked. */
-async function finish(action) {
+/** Takes over the content the server answered with, after it changed there. */
+function replaceContent(state) {
+  ({ version, hasDraft, content } = state);
+  dirty = false;
+  newPage = !content.pages.some((p) => p.id === pageId);
+  if (newPage) pageId = content.pages[0].id;
+  viewing = null;
+  draw();
+  viewChanged();
+}
+
+/** Runs one change on the server with the form locked. `rethrow` lets the caller report the error. */
+async function finish(action, rethrow) {
   if (busy || uploads) return;
   busy = true;
+  $("panel").inert = true;
   buttons();
   try {
     await action();
   } catch (err) {
-    say("saveMessage", err.message, true);
+    if (!rethrow) say("saveMessage", err.message, true);
     if (err.status === 401) signedOut(err.message);
+    if (rethrow) throw err;
   } finally {
     busy = false;
+    $("panel").inert = false;
     buttons();
   }
 }
 
 $("editor").addEventListener("submit", (event) => event.preventDefault()); // Enter must not publish
-$("publish").addEventListener("click", () => {
-  finish(async () => {
-    if ($("publish").disabled && !hasDraft && !dirty) return;
-    for (const g of content.guitars) {
-      if (!g.id && g.name.trim()) { g.id = newGuitarId(g.name); dirty = true; }
-    }
+$("publish").addEventListener("click", async () => {
+  if (busy || uploads) return;
+  let answer;
+  try {
+    if (nameGuitars(content)) dirty = true;
     await saveDraft();
+    const { changes } = await api("GET", "compare?version=draft");
+    answer = await confirmPublish({
+      title: "Publish your changes?", text: "The website is updated right away. You can go back to any older version in History.",
+      changes: changes.length ? changeList(changes, 12) : hint("Nothing is different from the live site."), action: "Publish now",
+    });
+  } catch (err) {
+    say("saveMessage", err.message, true);
+    if (err.status === 401) signedOut(err.message);
+  }
+  if (!answer) return;
+  finish(async () => {
     say("saveMessage", "Publishing…");
-    ({ version } = await api("POST", "publish", JSON.stringify({ version })));
-    hasDraft = false;
+    const state = await api("POST", "publish", JSON.stringify({ version, note: answer.note }));
+    ({ version, hasDraft } = state);
     say("saveMessage", "Published. The website is updated.");
-    if (dirty) saveDraft().catch(() => {}); // typed while publishing: starts the next draft
+    if (area === "history") draw();
   });
 });
 
 $("discard").addEventListener("click", () => {
-  if (!confirm("Discard the draft? Every change since you last published is lost.")) return;
+  if (!confirm("Discard the draft and go back to what is live? The discarded draft stays in the History.")) return;
   finish(async () => {
     clearTimeout(timer);
     dirty = false;
     if (saving) await saving;
-    ({ version, hasDraft, content } = await api("POST", "discard", JSON.stringify({ version })));
-    dirty = false;
-    newPage = true;
-    draw();
-    refreshPreview();
+    replaceContent(await api("POST", "discard", JSON.stringify({ version })));
     say("saveMessage", "Draft discarded. This is what the website shows.");
   });
 });
@@ -682,6 +853,7 @@ async function start() {
     $("who").textContent = state.email;
     if (!content) {
       ({ content, version, hasDraft, defaults } = state);
+      viewing = null;
       draw();
       if (hasDraft) say("saveMessage", "You have a draft that is not published yet.");
     }

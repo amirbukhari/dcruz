@@ -1,14 +1,17 @@
 // dcruzguitars.com — public page rendered from stored content, plus the /admin editor.
 import DEFAULTS from "./default.json";
-import { cleanContent, draftForPreview, InvalidContent, isLink } from "./content.js";
+import { chat } from "./assistant.js";
+import { draftForPreview, isLink } from "./content.js";
 import { renderNotFound, renderPage, renderPreview, renderPreviewTheme, renderSitemap, renderTheme } from "./render.js";
 import {
   allowAttempt, clearAttempts, createSession, currentAdmin, isAllowed, isConfigured, verifyIdToken,
 } from "./auth.js";
+import {
+  compareWithLive, discardDraft, latest, listHistory, loadVersion, Problem, publishVersion, restoreVersion, working, writeDraft,
+} from "./versions.js";
 
 const MAX_PHOTO_BYTES = 1_900_000; // a D1 row holds at most 2 MB
 const MAX_CONTENT_BYTES = 500_000;
-const REVISIONS_KEPT = 50;
 const SESSION_SECONDS = 12 * 60 * 60;
 
 const BASE_HEADERS = {
@@ -45,7 +48,7 @@ export default {
       if (request.method !== "GET" && request.method !== "HEAD") {
         return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
       }
-            if (path === "/theme.css") return await theme(env);
+      if (path === "/theme.css") return await theme(env);
       if (path === "/sitemap.xml") return await sitemap(env);
       if (path.startsWith("/media/")) return await media(request, env, ctx, path.slice(7));
       return await page(request, env, url);
@@ -57,15 +60,6 @@ export default {
 };
 
 /* ---------- public pages ---------- */
-
-/** What visitors see. Nothing on the public side reads the draft table. */
-async function latest(env) {
-  const row = await env.DB.prepare("SELECT rev, json, saved_at FROM content ORDER BY rev DESC LIMIT 1").first();
-  const content = row && JSON.parse(row.json);
-  // Until something is published from the section editor, the site is the default layout.
-  if (content?.version !== 2) return { rev: 0, savedAt: "2026-12-25", content: DEFAULTS };
-  return { rev: row.rev, savedAt: row.saved_at, content };
-}
 
 const PAGE_HEADERS = {
   ...BASE_HEADERS,
@@ -176,11 +170,36 @@ async function admin(request, env, url) {
     });
   }
   if (!email) return json({ error: "Please sign in again." }, 401);
-  if (route === "PUT draft") return saveDraft(request, env, email);
-  if (route === "POST publish") return publish(request, env, email);
-  if (route === "POST discard") return discard(request, env);
   if (route === "POST photos") return uploadPhoto(request, env, url);
-  return json({ error: "Not found." }, 404);
+  try {
+    return json(await content(route, request, env, url, email));
+  } catch (err) {
+    if (err instanceof Problem) return json({ error: err.message }, err.status);
+    throw err;
+  }
+}
+
+/** Everything that reads or changes the draft, the published versions and the history. */
+async function content(route, request, env, url, email) {
+  if (route === "GET history") return listHistory(env, url.searchParams.get("kind"), Number(url.searchParams.get("before")));
+  if (route === "GET compare") return compareWithLive(env, url.searchParams.get("version") || "");
+  if (!["PUT draft", "POST publish", "POST discard", "POST restore", "POST assistant"].includes(route)) throw new Problem("Not found.", 404);
+
+  const text = await request.text();
+  if (text.length > MAX_CONTENT_BYTES) throw new Problem("That is too much text to save.", 413);
+  let body;
+  try { body = JSON.parse(text); } catch { /* handled below */ }
+  if (!body || typeof body !== "object") throw new Problem("Bad request.");
+  const { version } = body;
+  const name = body.name === undefined ? undefined : String(body.name);
+  switch (route) {
+    case "PUT draft": return { version: await writeDraft(env, { email, version, content: body.content }) };
+    case "POST publish": await publishVersion(env, email, version, { name, note: body.note }); break;
+    case "POST discard": await discardDraft(env, email, version); break;
+    case "POST restore": await restoreVersion(env, email, version, String(name)); break;
+    case "POST assistant": return chat(env, email, version, body);
+  }
+  return working(env);
 }
 
 async function login(request, env) {
@@ -205,71 +224,9 @@ async function login(request, env) {
   return response;
 }
 
-/* ---------- draft, preview, publish ---------- */
+/* ---------- preview and uploads ---------- */
 
-/** What the editor works on: the draft if there is one, else the published content. */
-async function working(env) {
-  const draft = await env.DB.prepare("SELECT version, json FROM draft WHERE id = 1").first();
-  const content = draft.json ? JSON.parse(draft.json) : (await latest(env)).content;
-  return { version: draft.version, hasDraft: Boolean(draft.json), content };
-}
-
-const conflict = () =>
-  json({ error: "This site was changed in another tab or by someone else. Reload to get the latest version." }, 409);
-
-async function saveDraft(request, env, email) {
-  const text = await request.text();
-  if (text.length > MAX_CONTENT_BYTES) return json({ error: "That is too much text to save." }, 413);
-  let version, content;
-  try {
-    ({ version, content } = JSON.parse(text));
-    draftForPreview(content); // half-finished is fine, but it has to be something the editor can reopen
-  } catch {
-    return json({ error: "Bad request." }, 400);
-  }
-  const saved = await env.DB.prepare(
-    "UPDATE draft SET version = version + 1, json = ?, saved_at = ?, saved_by = ? WHERE version = ?",
-  ).bind(JSON.stringify(content), new Date().toISOString(), email, Number(version)).run();
-  return saved.meta.changes ? json({ version: version + 1 }) : conflict();
-}
-
-async function publish(request, env, email) {
-  const { version } = await request.json().catch(() => ({}));
-  const draft = await working(env);
-  if (draft.version !== version) return conflict();
-  if (!draft.hasDraft) return json({ error: "There is nothing to publish." }, 400);
-  let content;
-  try {
-    content = cleanContent(draft.content);
-  } catch (err) {
-    if (err instanceof InvalidContent) return json({ error: err.message }, 400);
-    throw err;
-  }
-  const text = JSON.stringify(content);
-  const photos = [...text.matchAll(/"\/media\/([^"]+)"/g)].map((m) => m[1]);
-  // One transaction; each step only applies if the draft is still the version just checked.
-  const current = "(SELECT version FROM draft WHERE id = 1)";
-  const [inserted] = await env.DB.batch([
-    env.DB.prepare(
-      `INSERT INTO content (rev, json, saved_at, saved_by)
-       SELECT (SELECT MAX(rev) FROM content) + 1, ?, ?, ? WHERE ${current} = ?`,
-    ).bind(text, new Date().toISOString(), email, version),
-    env.DB.prepare(`UPDATE photos SET published = 1 WHERE name IN (SELECT value FROM json_each(?)) AND ${current} = ?`)
-      .bind(JSON.stringify(photos), version),
-    env.DB.prepare("UPDATE draft SET version = version + 1, json = NULL WHERE version = ?").bind(version),
-    env.DB.prepare("DELETE FROM content WHERE rev <= (SELECT MAX(rev) FROM content) - ?").bind(REVISIONS_KEPT),
-  ]);
-  return inserted.meta.changes ? json({ version: version + 1 }) : conflict();
-}
-
-async function discard(request, env) {
-  const { version } = await request.json().catch(() => ({}));
-  const done = await env.DB.prepare("UPDATE draft SET version = version + 1, json = NULL WHERE version = ?")
-    .bind(Number(version)).run();
-  return done.meta.changes ? json(await working(env)) : conflict();
-}
-
-/** The public page rendered from the draft, plus its colours and unpublished photos. Admins only. */
+/** The public page rendered from the draft or any other version, plus its colours and unpublished photos. Admins only. */
 async function preview(request, env, url) {
   const headers = { ...BASE_HEADERS, "Cache-Control": "no-store", "X-Robots-Tag": "noindex" };
   if (!(await currentAdmin(request, env))) return new Response("Please sign in at /admin.", { status: 401, headers });
@@ -280,12 +237,15 @@ async function preview(request, env, url) {
       headers: { ...headers, "Content-Type": photo.type, "Cache-Control": "private, max-age=3600", "Content-Security-Policy": "default-src 'none'" },
     });
   }
-  const content = draftForPreview((await working(env)).content);
+  const version = url.searchParams.get("version") || "draft";
+  const stored = await loadVersion(env, version);
+  if (!stored) return new Response("That version was not found.", { status: 404, headers });
+  const content = draftForPreview(stored);
   if (url.pathname.endsWith(".css")) {
     return new Response(renderPreviewTheme(content), { headers: { ...headers, "Content-Type": "text/css; charset=utf-8" } });
   }
   const wanted = content.pages.find((p) => p.id === url.searchParams.get("page")) || content.pages[0];
-  return renderPreview(await template(env, url), wanted, content, {
+  return renderPreview(await template(env, url), wanted, content, version, {
     ...headers,
     "Content-Type": "text/html; charset=utf-8",
     "Content-Security-Policy": "frame-ancestors 'self'",

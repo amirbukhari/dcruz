@@ -186,7 +186,7 @@ export const THEME = [
   { kind: "select", key: "headingFont", label: "Headline font", half: true, options: fontOptions },
   { kind: "select", key: "bodyFont", label: "Text font", half: true, options: fontOptions },
   { kind: "font", key: "fontFile", label: "Upload a font", hint: "A .woff2 file you have the rights to use. Then choose “Your uploaded font” above." },
-  photo("logo", "Logo", { hint: "Leave empty for the D’Cruz logo. A wide logo with a transparent background works best." }),
+  photo("logo", "Logo", { standard: "/assets/dcruz-logo-cream-sm.png", hint: "Shown at the top and bottom of every page. A wide logo with a transparent background works best." }),
 ];
 
 /** Paths the site already uses for other things. */

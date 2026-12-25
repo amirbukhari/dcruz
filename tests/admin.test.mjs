@@ -1,103 +1,9 @@
 // End-to-end test of the Worker under `wrangler dev`, with a throwaway local database.
 // Run: node --test tests/admin.test.mjs
-import { test, before, after } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-
-const PORT = await new Promise((resolve) => {
-  const probe = createServer().listen(0, "127.0.0.1", () => {
-    const { port } = probe.address();
-    probe.close(() => resolve(port));
-  });
-});
-const BASE = `http://localhost:${PORT}`;
-const ADMIN = "admin@example.com";
-const CLIENT_ID = "test-client.apps.googleusercontent.com";
-const RSA = { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" };
-const b64 = (data) => Buffer.from(data).toString("base64url");
-
-const dir = mkdtempSync(join(tmpdir(), "dcruz-test-"));
-let server, googleKeys, otherKeys;
-
-async function startServer(vars) {
-  const envFile = join(dir, "test.env");
-  writeFileSync(envFile, Object.entries(vars).map(([k, v]) => `${k}='${v}'`).join("\n"));
-  const child = spawn("npx", ["wrangler", "dev", "tests/worker.js", "--port", String(PORT), "--inspector-port", "0", "--persist-to", dir, "--env-file", envFile],
-    { stdio: ["ignore", "pipe", "pipe"], detached: true });
-  let log = "";
-  child.stdout.on("data", (d) => { log += d; });
-  child.stderr.on("data", (d) => { log += d; });
-  for (let i = 0; i < 120; i++) {
-    if (child.exitCode !== null) break;
-    try { if ((await fetch(BASE + "/robots.txt")).ok) return child; } catch { /* not up yet */ }
-    await new Promise((r) => setTimeout(r, 500));
-  }
-  throw new Error("wrangler dev did not start:\n" + log);
-}
-async function stopServer() {
-  if (!server) return;
-  const gone = new Promise((r) => server.once("exit", r));
-  process.kill(-server.pid, "SIGTERM");
-  await gone;
-  server = null;
-}
-
-before(async () => {
-  execFileSync("npx", ["wrangler", "d1", "migrations", "apply", "dcruzguitars", "--local", "--persist-to", dir], { stdio: "pipe" });
-  googleKeys = await crypto.subtle.generateKey(RSA, true, ["sign", "verify"]);
-  otherKeys = await crypto.subtle.generateKey(RSA, true, ["sign", "verify"]);
-  const jwk = await crypto.subtle.exportKey("jwk", googleKeys.publicKey);
-  server = await startServer({
-    GOOGLE_CLIENT_ID: CLIENT_ID,
-    ADMIN_EMAILS: `someone@example.com, ${ADMIN}`,
-    TEST_JWKS: JSON.stringify({ keys: [{ ...jwk, kid: "k1" }] }),
-  });
-});
-after(async () => {
-  await stopServer();
-  rmSync(dir, { recursive: true, force: true });
-});
-
-const get = (path, headers) => fetch(BASE + path, { headers, redirect: "manual" });
-const page = async () => (await get("/")).text();
-let ipCount = 0;
-
-/** A browser-like client: keeps cookies, sends the header the editor sends. */
-function client(ip = `10.0.0.${++ipCount}`) {
-  const jar = new Map();
-  const call = async (method, path, body, headers = {}) => {
-    const response = await fetch(`${BASE}/admin/api/${path}`, {
-      method, body,
-      headers: { "X-Dcruz-Admin": "1", "CF-Connecting-IP": ip, Cookie: [...jar].map((c) => c.join("=")).join("; "), ...headers },
-    });
-    for (const line of response.headers.getSetCookie()) {
-      const [, name, value] = /^([^=]+)=([^;]*)/.exec(line);
-      if (value) jar.set(name, value); else jar.delete(name);
-    }
-    return { status: response.status, cookies: response.headers.getSetCookie(), data: await response.json() };
-  };
-  return { jar, call };
-}
-
-async function idToken(claims, { key = googleKeys.privateKey, header = {} } = {}) {
-  const now = Math.floor(Date.now() / 1000);
-  const body = [
-    { alg: "RS256", kid: "k1", typ: "JWT", ...header },
-    { iss: "https://accounts.google.com", aud: CLIENT_ID, email: ADMIN, email_verified: true, iat: now, exp: now + 3600, ...claims },
-  ].map((part) => b64(JSON.stringify(part))).join(".");
-  return `${body}.${b64(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, Buffer.from(body)))}`;
-}
-
-async function attempt(claims, options) {
-  const c = client(options?.ip);
-  const { data } = await c.call("GET", "state");
-  const credential = await idToken({ nonce: data.nonce, ...claims }, options);
-  return { ...c, result: await c.call("POST", "login", JSON.stringify({ credential })) };
-}
+import { readFileSync } from "node:fs";
+import { ADMIN, attempt, b64, client, CLIENT_ID, get, idToken, otherKeys, page, startServer, stopServer } from "./harness.mjs";
 
 /** Tags (attributes sorted) and text, whitespace collapsed: equal lists mean the same page. */
 function outline(html) {
@@ -169,8 +75,9 @@ test("a Google account that is not on the list is refused", async () => {
 test("nothing can be changed without a valid session", async () => {
   const c = client();
   assert.equal((await c.call("PUT", "draft", "{}")).status, 401);
-  for (const path of ["photos?w=1&h=1", "publish", "discard"]) assert.equal((await c.call("POST", path, "{}")).status, 401, path);
-  for (const path of ["/admin/preview", "/admin/preview-theme.css", "/admin/media/x.webp"]) assert.equal((await get(path)).status, 401, path);
+  for (const path of ["photos?w=1&h=1", "publish", "discard", "restore", "assistant"]) assert.equal((await c.call("POST", path, "{}")).status, 401, path);
+  for (const path of ["history?kind=edits", "history?kind=published", "compare?version=p1"]) assert.equal((await c.call("GET", path)).status, 401, path);
+  for (const path of ["/admin/preview?version=p1", "/admin/preview?version=live", "/admin/preview", "/admin/preview-theme.css", "/admin/media/x.webp"]) assert.equal((await get(path)).status, 401, path);
   const forged = `${b64(JSON.stringify({ email: ADMIN, exp: 9999999999 }))}.${b64("x".repeat(32))}`;
   c.jar.set("dcruz_session", forged);
   assert.equal((await c.call("PUT", "draft", "{}")).status, 401);
@@ -380,7 +287,7 @@ test("repeated failed sign-ins are rate limited", async () => {
 
 test("every sign-in is refused until both settings exist", async () => {
   await stopServer();
-  server = await startServer({ GOOGLE_CLIENT_ID: CLIENT_ID, ADMIN_EMAILS: "", TEST_JWKS: "{}" });
+  await startServer({ GOOGLE_CLIENT_ID: CLIENT_ID, ADMIN_EMAILS: "", TEST_JWKS: "{}" });
   const c = client();
   assert.deepEqual((await c.call("GET", "state")).data, { configured: false });
   assert.equal((await c.call("POST", "login", JSON.stringify({ credential: await idToken({}) }))).status, 503);
