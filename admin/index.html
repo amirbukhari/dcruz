@@ -20,20 +20,35 @@
       <p><a href="/">Back to the website</a></p>
     </section>
 
-    <form id="editor" hidden novalidate>
-      <header class="bar">
-        <strong>Site editor</strong>
-        <span id="who"></span>
-        <a href="/" target="_blank" rel="noopener">View site</a>
-        <button type="button" id="logout">Sign out</button>
-      </header>
-      <nav aria-label="Sections" id="sections"></nav>
-      <div id="fields"></div>
-      <footer class="savebar">
-        <p class="message" id="saveMessage" role="status"></p>
-        <button type="submit" class="primary" id="save">Save and publish</button>
-      </footer>
-    </form>
+    <div id="workspace" hidden>
+      <form id="editor" novalidate>
+        <header class="bar">
+          <strong>Site editor</strong>
+          <span id="who"></span>
+          <a href="/" target="_blank" rel="noopener">View site</a>
+          <button type="button" id="logout">Sign out</button>
+        </header>
+        <nav aria-label="Sections" id="sections"></nav>
+        <div id="fields"></div>
+        <footer class="savebar">
+          <p class="message" id="saveMessage" role="status"></p>
+          <button type="button" id="showPreview" class="narrow">Preview</button>
+          <button type="button" id="discard" class="danger">Discard draft</button>
+          <button type="submit" class="primary" id="publish">Publish</button>
+        </footer>
+      </form>
+      <section id="preview" aria-label="Preview of the draft">
+        <div class="previewbar">
+          <strong>Draft preview</strong>
+          <div role="group" aria-label="Preview size">
+            <button type="button" data-width="1280" aria-pressed="true">Desktop</button>
+            <button type="button" data-width="390" aria-pressed="false">Mobile</button>
+          </div>
+          <button type="button" id="hidePreview" class="narrow">Back to editing</button>
+        </div>
+        <div id="stage"></div>
+      </section>
+    </div>
     <noscript><p class="login">The editor needs JavaScript.</p></noscript>
   </main>
 </body>

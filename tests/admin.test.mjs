@@ -149,30 +149,48 @@ test("a Google account that is not on the list is refused", async () => {
 
 test("nothing can be changed without a valid session", async () => {
   const c = client();
-  assert.equal((await c.call("PUT", "content", "{}")).status, 401);
-  assert.equal((await c.call("POST", "photos?w=1&h=1", "x")).status, 401);
+  assert.equal((await c.call("PUT", "draft", "{}")).status, 401);
+  for (const path of ["photos?w=1&h=1", "publish", "discard"]) assert.equal((await c.call("POST", path, "{}")).status, 401, path);
+  for (const path of ["/admin/preview", "/admin/preview-theme.css", "/admin/media/x.webp"]) assert.equal((await get(path)).status, 401, path);
   const forged = `${b64(JSON.stringify({ email: ADMIN, exp: 9999999999 }))}.${b64("x".repeat(32))}`;
   c.jar.set("dcruz_session", forged);
-  assert.equal((await c.call("PUT", "content", "{}")).status, 401);
-  assert.equal((await c.call("PUT", "content", "{}", { "X-Dcruz-Admin": "" })).status, 403);
+  assert.equal((await c.call("PUT", "draft", "{}")).status, 401);
+  assert.equal((await c.call("PUT", "draft", "{}", { "X-Dcruz-Admin": "" })).status, 403);
 });
 
-test("an admin signs in, edits show on the public page, and a photo uploads", async () => {
-  const { call, result } = await attempt({ email: ADMIN.toUpperCase() });
+test("edits stay in the admin's preview until they are published", async () => {
+  const { call, jar, result } = await attempt({ email: ADMIN.toUpperCase() });
   assert.equal(result.status, 200);
   const session = result.cookies.find((c) => c.startsWith("dcruz_session="));
   for (const flag of ["HttpOnly", "Secure", "SameSite=Strict"]) assert.ok(session.includes(flag), flag);
+  const asAdmin = (path) => get(path, { Cookie: `dcruz_session=${jar.get("dcruz_session")}` });
+  const previewPage = async () => {
+    const response = await asAdmin("/admin/preview");
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    return response.text();
+  };
 
   const { data: state } = await call("GET", "state");
   assert.equal(state.email, ADMIN);
+  assert.equal(state.hasDraft, false);
+  let { version } = state;
+  const send = async (method, path, body) => {
+    const response = await call(method, path, JSON.stringify(body));
+    if (response.status === 200) version = response.data.version;
+    return response;
+  };
   const content = structuredClone(state.content);
+  const original = await page();
 
+  // photo: visible to the admin only, until published
   const bytes = readFileSync("assets/guitar-red.webp");
   const upload = await call("POST", "photos?w=337&h=966", bytes);
   assert.equal(upload.status, 201);
-  const served = await get(upload.data.src);
-  assert.equal(served.headers.get("Content-Type"), "image/webp");
-  assert.deepEqual(Buffer.from(await served.arrayBuffer()), bytes);
+  const { src } = upload.data;
+  assert.equal((await get(src)).status, 404);
+  assert.equal((await get("/admin" + src)).status, 401);
+  assert.deepEqual(Buffer.from(await (await asAdmin("/admin" + src)).arrayBuffer()), bytes);
   assert.equal((await call("POST", "photos?w=1&h=1", "<svg onload=alert(1)>")).status, 415);
   assert.equal((await call("POST", "photos?w=1&h=1", Buffer.alloc(1_900_001))).status, 413);
 
@@ -182,34 +200,65 @@ test("an admin signs in, edits show on the public page, and a photo uploads", as
   content.social = [{ label: "Instagram", url: "https://instagram.com/example" }];
   content.contact.email = "phil@example.com";
   content.pricing.partscasterFrom = 300;
-  content.guitars[0] = { ...content.guitars[0], photo: upload.data, hero: null, price: 2000 };
+  content.guitars[0] = { ...content.guitars[0], photo: upload.data, hero: null, price: 2000, glow: "#123456" };
   content.guitars[3].hidden = true;
-  const saved = await call("PUT", "content", JSON.stringify({ rev: state.rev, content }));
-  assert.equal(saved.status, 200, saved.data.error);
+  assert.equal((await send("PUT", "draft", { version, content })).status, 200);
 
-  const html = await page();
-  for (const text of [
+  const expected = [
     "New <em>headline</em> &#60;script&#62;", "“Plays great”", "— Real Person", "Six weeks &#38; a deposit",
-    'href="https://instagram.com/example"', "mailto:phil@example.com?subject", "from CA$300", upload.data.src, "CA$2,000", 'aria-hidden="true">06</span>',
-  ]) assert.ok(html.includes(text), text);
-  assert.ok(!html.includes('id="g-squier"'), "hidden guitar is gone");
-  assert.ok((await (await get("/sitemap.xml")).text()).includes(upload.data.src));
-  assert.match(await (await get("/theme.css")).text(), /#g-001/);
+    'href="https://instagram.com/example"', "mailto:phil@example.com?subject", "from CA$300", "CA$2,000", 'aria-hidden="true">06</span>',
+  ];
+  const preview = await previewPage();
+  for (const text of [...expected, `"/admin${src}"`, 'href="/styles.css"', 'src="/script.js"', 'href="#guitars"']) assert.ok(preview.includes(text), text);
+  assert.ok(!/(src|data-img|data-full)="assets\//.test(preview), "no relative URLs");
+  assert.match(await (await asAdmin("/admin/preview-theme.css")).text(), /#123456/);
+  assert.equal(await page(), original, "public page is untouched by the draft");
+  assert.ok(!(await (await get("/theme.css")).text()).includes("#123456"));
+  assert.ok(!(await (await get("/sitemap.xml")).text()).includes(src));
 
-  // stale editor, then bad values
-  assert.equal((await call("PUT", "content", JSON.stringify({ rev: state.rev, content }))).status, 409);
-  const reject = async (change) => {
+  // a half-finished draft still previews, safely, but can't be published
+  const publishedVersion = async (change) => {
     const bad = structuredClone(content);
     change(bad);
-    assert.equal((await call("PUT", "content", JSON.stringify({ rev: saved.data.rev, content: bad }))).status, 400);
+    assert.equal((await send("PUT", "draft", { version, content: bad })).status, 200);
+    const html = await previewPage();
+    assert.equal((await send("POST", "publish", { version })).status, 400);
+    return html;
   };
-  await reject((c) => { c.social[0].url = "javascript:alert(1)"; });
-  await reject((c) => { c.guitars[0].photo.src = "https://elsewhere.example/x.png"; });
-  await reject((c) => { c.guitars[0].glow = "red;}body{display:none"; });
-  await reject((c) => { c.guitars.forEach((g) => { g.hidden = true; }); });
+  assert.ok(!(await publishedVersion((c) => { c.social[0].url = "javascript:alert(1)"; })).includes("javascript:"));
+  assert.ok(!(await publishedVersion((c) => { c.guitars[0].photo.src = "https://elsewhere.example/x.png"; })).includes("elsewhere"));
+  await publishedVersion((c) => { c.guitars[0].glow = "red;}body{display:none"; });
+  assert.ok(!(await (await asAdmin("/admin/preview-theme.css")).text()).includes("display:none"));
+  await publishedVersion((c) => { c.guitars.forEach((g) => { g.hidden = true; }); });
+  await publishedVersion((c) => { c.guitars = []; });
+  await publishedVersion((c) => { c.guitars.push({ id: "", name: "", specs: [], photo: null, price: "" }); });
+  assert.equal((await send("PUT", "draft", { version, content: { guitars: "x" } })).status, 400);
+  assert.equal(await page(), original);
+
+  // discard goes back to what is published
+  const discarded = await send("POST", "discard", { version });
+  assert.deepEqual(discarded.data.content, state.content);
+  assert.equal(discarded.data.hasDraft, false);
+  assert.ok((await previewPage()).includes("ready to play"));
+
+  // publish, with a stale editor refused
+  const stale = version;
+  assert.equal((await send("PUT", "draft", { version, content })).status, 200);
+  assert.equal((await call("PUT", "draft", JSON.stringify({ version: stale, content }))).status, 409);
+  assert.equal((await call("POST", "publish", JSON.stringify({ version: stale }))).status, 409);
+  assert.equal((await send("POST", "publish", { version })).status, 200);
+  const html = await page();
+  for (const text of [...expected, `"${src}"`]) assert.ok(html.includes(text), text);
+  assert.ok(!html.includes("/admin"), "public page has no admin URLs");
+  assert.ok(!html.includes('id="g-squier"'), "hidden guitar is gone");
+  const served = await get(src);
+  assert.equal(served.headers.get("Content-Type"), "image/webp");
+  assert.deepEqual(Buffer.from(await served.arrayBuffer()), bytes);
+  assert.ok((await (await get("/sitemap.xml")).text()).includes(src));
+  assert.match(await (await get("/theme.css")).text(), /#123456/);
 
   await call("POST", "logout");
-  assert.equal((await call("PUT", "content", "{}")).status, 401);
+  assert.equal((await call("PUT", "draft", "{}")).status, 401);
 });
 
 test("repeated failed sign-ins are rate limited", async () => {

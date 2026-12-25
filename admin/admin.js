@@ -1,13 +1,18 @@
 // The site editor. `content` is the single source of truth: inputs write straight into it,
-// and lists are redrawn from it when items are added, moved or removed.
+// and lists are redrawn from it when items are added, moved or removed. Every edit is
+// saved to the server-side draft, which the preview renders. Visitors see it on Publish.
 (function () {
   "use strict";
 
   const $ = (id) => document.getElementById(id);
   let content = null;
-  let rev = 0;
-  let dirty = false;
+  let version = 0; // of the draft on the server
+  let hasDraft = false;
+  let dirty = false; // edits not yet saved to the draft
+  let saving = null; // the save in flight
+  let timer = 0;
   let uploads = 0;
+  let busy = false; // publishing or discarding
 
   async function api(method, path, body, type) {
     const headers = { "X-Dcruz-Admin": "1" };
@@ -31,10 +36,100 @@
     $(id).textContent = message;
     $(id).classList.toggle("error", Boolean(isError));
   }
+  function buttons() {
+    $("publish").disabled = $("discard").disabled = busy || uploads > 0 || !(hasDraft || dirty);
+  }
+
+  /* ---------- draft ---------- */
+
   function touch() {
     dirty = true;
-    say("saveMessage", "Unsaved changes");
+    buttons();
+    clearTimeout(timer);
+    timer = setTimeout(() => { saveDraft().catch(() => {}); }, 400);
   }
+
+  /** Saves until nothing is left unsaved. One request at a time, so versions stay in order. */
+  function saveDraft() {
+    clearTimeout(timer);
+    if (!saving) saving = (async () => {
+      try {
+        while (dirty) {
+          dirty = false;
+          try {
+            ({ version } = await api("PUT", "draft", JSON.stringify({ version, content })));
+          } catch (err) {
+            dirty = true;
+            throw err;
+          }
+          hasDraft = true;
+          say("saveMessage", "Draft saved. Not on the website until you publish.");
+          refreshPreview();
+        }
+      } catch (err) {
+        say("saveMessage", err.message, true);
+        if (err.status === 401) signedOut(err.message);
+        throw err;
+      } finally {
+        saving = null;
+        buttons();
+      }
+    })();
+    return saving;
+  }
+
+  /* ---------- preview ---------- */
+
+  const frames = [0, 1].map(() => el("iframe", { title: "Preview of the draft" }));
+  let front = 0;
+  let loading = false;
+  let stale = false;
+  let previewWidth = 1280;
+
+  function refreshPreview() {
+    if (loading) { stale = true; return; }
+    loading = true;
+    const next = frames[1 - front];
+    next.onload = () => {
+      const from = frames[front].contentWindow;
+      try { next.contentWindow.scrollTo({ top: from.scrollY, behavior: "instant" }); } catch { /* not loaded yet */ }
+      frames[front].classList.remove("current");
+      next.classList.add("current");
+      front = 1 - front;
+      frames[front].inert = false;
+      frames[1 - front].inert = true;
+      loading = false;
+      if (stale) { stale = false; refreshPreview(); }
+    };
+    next.contentWindow.location.replace("/admin/preview");
+  }
+
+  /** Lays the page out at a real desktop or phone width, then scales it to fit the pane. */
+  function fitPreview() {
+    const { clientWidth, clientHeight } = $("stage");
+    const scale = Math.min(1, clientWidth / previewWidth);
+    for (const frame of frames) {
+      frame.style.width = previewWidth + "px";
+      frame.style.height = clientHeight / scale + "px";
+      frame.style.left = Math.max(0, (clientWidth - previewWidth * scale) / 2) + "px";
+      frame.style.transform = `scale(${scale})`;
+    }
+  }
+
+  $("stage").append(...frames);
+  new ResizeObserver(fitPreview).observe($("stage"));
+  const sizes = [...document.querySelectorAll("[data-width]")];
+  sizes.forEach((b) => b.addEventListener("click", () => {
+    previewWidth = Number(b.dataset.width);
+    sizes.forEach((other) => other.setAttribute("aria-pressed", String(other === b)));
+    fitPreview();
+  }));
+  const showPreview = (on) => {
+    document.body.classList.toggle("previewing", on);
+    $(on ? "hidePreview" : "showPreview").focus();
+  };
+  $("showPreview").addEventListener("click", () => showPreview(true));
+  $("hidePreview").addEventListener("click", () => showPreview(false));
 
   /* ---------- small DOM builders ---------- */
 
@@ -105,7 +200,7 @@
 
   function photo(label, current, onUploaded, hintText) {
     const image = el("img", { alt: "" });
-    const show = (p) => { if (p) image.src = p.src.startsWith("/") ? p.src : "/" + p.src; };
+    const show = (p) => { if (p) image.src = p.src.startsWith("/") ? "/admin" + p.src : "/" + p.src; };
     show(current);
     const input = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp" });
     const status = el("p", { className: "message" });
@@ -118,7 +213,7 @@
       const file = input.files[0];
       if (!file) return;
       uploads++;
-      $("save").disabled = true;
+      buttons();
       setStatus("Uploading…");
       try {
         const { blob, width, height } = await shrink(file);
@@ -126,13 +221,14 @@
         onUploaded(uploaded);
         show(uploaded);
         touch();
-        setStatus("Uploaded. Save to publish it.");
+        setStatus("Uploaded to the draft.");
       } catch (err) {
         setStatus(err.message, true);
         if (err.status === 401) signedOut(err.message);
       } finally {
         input.value = "";
-        $("save").disabled = --uploads > 0;
+        uploads--;
+        buttons();
       }
     });
     const wrapped = field(label, input, hintText);
@@ -159,7 +255,7 @@
         up.disabled = i === 0;
         down.disabled = i === items.length - 1;
         const remove = button("Remove", () => {
-          if (!confirm(`Remove this ${noun}? It leaves the site when you save.`)) return;
+          if (!confirm(`Remove this ${noun}? It leaves the site when you publish.`)) return;
           items.splice(i, 1);
           touch();
           redraw();
@@ -287,29 +383,55 @@
       el("fieldset", { id: slug(name) }, el("legend", { textContent: name }), ...fields)));
   }
 
-  $("editor").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    if (uploads) return;
-    content.guitars.forEach((g) => { if (!g.id && g.name.trim()) g.id = newId(g.name); });
-    $("save").disabled = true;
-    say("saveMessage", "Saving…");
-    dirty = false; // typing while the save is in flight sets it again
+  /** Runs publish or discard with edits saved first and the buttons locked. */
+  async function finish(action) {
+    if (busy || uploads) return;
+    busy = true;
+    buttons();
     try {
-      const saved = await api("PUT", "content", JSON.stringify({ rev, content }));
-      rev = saved.rev;
-      say("saveMessage", dirty ? "Saved. You have newer unsaved changes." : "Saved. The website is updated.");
+      await action();
     } catch (err) {
-      dirty = true;
       say("saveMessage", err.message, true);
       if (err.status === 401) signedOut(err.message);
     } finally {
-      $("save").disabled = uploads > 0;
+      busy = false;
+      buttons();
     }
+  }
+
+  $("editor").addEventListener("submit", (event) => {
+    event.preventDefault();
+    finish(async () => {
+      if ($("publish").disabled && !hasDraft && !dirty) return;
+      for (const g of content.guitars) {
+        if (!g.id && g.name.trim()) { g.id = newId(g.name); dirty = true; }
+      }
+      await saveDraft();
+      say("saveMessage", "Publishing…");
+      ({ version } = await api("POST", "publish", JSON.stringify({ version })));
+      hasDraft = false;
+      say("saveMessage", "Published. The website is updated.");
+      if (dirty) saveDraft().catch(() => {}); // typed while publishing: starts the next draft
+    });
+  });
+
+  $("discard").addEventListener("click", () => {
+    if (!confirm("Discard the draft? Every change since you last published is lost.")) return;
+    finish(async () => {
+      clearTimeout(timer);
+      dirty = false;
+      if (saving) await saving;
+      ({ version, hasDraft, content } = await api("POST", "discard", JSON.stringify({ version })));
+      dirty = false;
+      draw();
+      refreshPreview();
+      say("saveMessage", "Draft discarded. This is what the website shows.");
+    });
   });
 
   $("logout").addEventListener("click", async () => {
-    if (dirty && !confirm("You have unsaved changes. Sign out anyway?")) return;
     try {
+      if (dirty) await saveDraft();
       await api("POST", "logout");
       dirty = false;
       location.reload();
@@ -341,7 +463,7 @@
     }
   }
 
-  // Unsaved edits stay in memory while signing back in after the session runs out.
+  // Edits not yet in the draft stay in memory while signing back in after the session runs out.
   function signedOut(message) {
     start().then(() => say("loginMessage", message, true));
   }
@@ -356,13 +478,17 @@
       return;
     }
     $("login").hidden = Boolean(state.email);
-    $("editor").hidden = !state.email;
+    $("workspace").hidden = !state.email;
     if (state.email) {
       $("who").textContent = state.email;
       if (!content) {
-        ({ content, rev } = state);
+        ({ content, version, hasDraft } = state);
         draw();
+        if (hasDraft) say("saveMessage", "You have a draft that is not published yet.");
       }
+      buttons();
+      refreshPreview();
+      if (dirty) saveDraft().catch(() => {});
       return;
     }
     if (!state.configured) {

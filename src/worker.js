@@ -1,6 +1,6 @@
 // dcruzguitars.com — public page rendered from stored content, plus the /admin editor.
-import { renderHome, renderSitemap, renderTheme } from "./render.js";
-import { cleanContent, InvalidContent } from "./content.js";
+import { renderHome, renderPreview, renderPreviewTheme, renderSitemap, renderTheme } from "./render.js";
+import { cleanContent, draftForPreview, InvalidContent } from "./content.js";
 import {
   allowAttempt, clearAttempts, createSession, currentAdmin, isAllowed, isConfigured, verifyIdToken,
 } from "./auth.js";
@@ -25,7 +25,7 @@ const ADMIN_HEADERS = {
     "default-src 'self'",
     "script-src 'self' https://accounts.google.com/gsi/client",
     "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style",
-    "frame-src https://accounts.google.com/gsi/",
+    "frame-src 'self' https://accounts.google.com/gsi/",
     "connect-src 'self' https://accounts.google.com/gsi/",
     "img-src 'self' data:",
     "object-src 'none'",
@@ -58,6 +58,7 @@ export default {
 
 /* ---------- public pages ---------- */
 
+/** What visitors see. Nothing on the public side reads the draft table. */
 async function latest(env) {
   const row = await env.DB.prepare("SELECT rev, json, saved_at FROM content ORDER BY rev DESC LIMIT 1").first();
   return row && { rev: row.rev, savedAt: row.saved_at, content: JSON.parse(row.json) };
@@ -101,7 +102,7 @@ async function media(request, env, ctx, name) {
   const cached = await caches.default.match(request);
   if (cached) return cached;
   const photo = await getPhoto(env, name);
-  if (!photo) return new Response("Not found", { status: 404, headers: BASE_HEADERS });
+  if (!photo || !photo.published) return new Response("Not found", { status: 404, headers: BASE_HEADERS });
   const response = new Response(photo.data, {
     headers: {
       ...BASE_HEADERS,
@@ -122,8 +123,8 @@ async function putPhoto(env, name, type, data) {
 }
 
 async function getPhoto(env, name) {
-  const row = await env.DB.prepare("SELECT type, data FROM photos WHERE name = ?").bind(name).first();
-  return row && { type: row.type, data: new Uint8Array(row.data) };
+  const row = await env.DB.prepare("SELECT type, data, published FROM photos WHERE name = ?").bind(name).first();
+  return row && { type: row.type, published: row.published === 1, data: new Uint8Array(row.data) };
 }
 
 /* ---------- admin ---------- */
@@ -137,6 +138,7 @@ const cookie = (name, value, maxAge) =>
   `${name}=${value}; Path=/admin; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Strict`;
 
 async function admin(request, env, url) {
+  if (/^\/admin\/(preview(-theme\.css)?$|media\/)/.test(url.pathname)) return preview(request, env, url);
   if (!url.pathname.startsWith("/admin/api/")) {
     const page = url.pathname === "/admin" ? "/admin/" : url.pathname;
     const asset = await env.ASSETS.fetch(new URL(page, url));
@@ -155,7 +157,7 @@ async function admin(request, env, url) {
 
   const email = await currentAdmin(request, env);
   if (route === "GET state") {
-    if (email) return json({ email, ...(await latest(env)) });
+    if (email) return json({ email, ...(await working(env)) });
     if (!isConfigured(env)) return json({ configured: false });
     const nonce = crypto.randomUUID();
     return json({ configured: true, clientId: env.GOOGLE_CLIENT_ID.trim(), nonce }, 200, {
@@ -163,7 +165,9 @@ async function admin(request, env, url) {
     });
   }
   if (!email) return json({ error: "Please sign in again." }, 401);
-  if (route === "PUT content") return saveContent(request, env, email);
+  if (route === "PUT draft") return saveDraft(request, env, email);
+  if (route === "POST publish") return publish(request, env, email);
+  if (route === "POST discard") return discard(request, env);
   if (route === "POST photos") return uploadPhoto(request, env, url);
   return json({ error: "Not found." }, 404);
 }
@@ -190,28 +194,91 @@ async function login(request, env) {
   return response;
 }
 
-async function saveContent(request, env, email) {
+/* ---------- draft, preview, publish ---------- */
+
+/** What the editor works on: the draft if there is one, else the published content. */
+async function working(env) {
+  const draft = await env.DB.prepare("SELECT version, json FROM draft WHERE id = 1").first();
+  const content = draft.json ? JSON.parse(draft.json) : (await latest(env)).content;
+  return { version: draft.version, hasDraft: Boolean(draft.json), content };
+}
+
+const conflict = () =>
+  json({ error: "This site was changed in another tab or by someone else. Reload to get the latest version." }, 409);
+
+async function saveDraft(request, env, email) {
   const text = await request.text();
   if (text.length > MAX_CONTENT_BYTES) return json({ error: "That is too much text to save." }, 413);
-  let rev, content;
+  let version, content;
   try {
-    const body = JSON.parse(text);
-    rev = body.rev;
-    content = cleanContent(body.content);
-  } catch (err) {
-    if (err instanceof InvalidContent) return json({ error: err.message }, 400);
+    ({ version, content } = JSON.parse(text));
+    draftForPreview(content); // half-finished is fine, but it has to be something the editor can reopen
+  } catch {
     return json({ error: "Bad request." }, 400);
   }
-  // Each save is a new row. It only goes in if nobody saved since this editor loaded.
   const saved = await env.DB.prepare(
-    `INSERT INTO content (rev, json, saved_at, saved_by)
-     SELECT ?1 + 1, ?2, ?3, ?4 WHERE (SELECT MAX(rev) FROM content) = ?1`,
-  ).bind(Number.isInteger(rev) ? rev : -1, JSON.stringify(content), new Date().toISOString(), email).run();
-  if (!saved.meta.changes) {
-    return json({ error: "Someone else saved changes since you opened this page. Reload to get them, then redo your edit." }, 409);
+    "UPDATE draft SET version = version + 1, json = ?, saved_at = ?, saved_by = ? WHERE version = ?",
+  ).bind(JSON.stringify(content), new Date().toISOString(), email, Number(version)).run();
+  return saved.meta.changes ? json({ version: version + 1 }) : conflict();
+}
+
+async function publish(request, env, email) {
+  const { version } = await request.json().catch(() => ({}));
+  const draft = await working(env);
+  if (draft.version !== version) return conflict();
+  if (!draft.hasDraft) return json({ error: "There is nothing to publish." }, 400);
+  let content;
+  try {
+    content = cleanContent(draft.content);
+  } catch (err) {
+    if (err instanceof InvalidContent) return json({ error: err.message }, 400);
+    throw err;
   }
-  await env.DB.prepare("DELETE FROM content WHERE rev <= ?").bind(rev + 1 - REVISIONS_KEPT).run();
-  return json({ rev: rev + 1, content });
+  const text = JSON.stringify(content);
+  const photos = [...text.matchAll(/"\/media\/([^"]+)"/g)].map((m) => m[1]);
+  // One transaction; each step only applies if the draft is still the version just checked.
+  const current = "(SELECT version FROM draft WHERE id = 1)";
+  const [inserted] = await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO content (rev, json, saved_at, saved_by)
+       SELECT (SELECT MAX(rev) FROM content) + 1, ?, ?, ? WHERE ${current} = ?`,
+    ).bind(text, new Date().toISOString(), email, version),
+    env.DB.prepare(`UPDATE photos SET published = 1 WHERE name IN (SELECT value FROM json_each(?)) AND ${current} = ?`)
+      .bind(JSON.stringify(photos), version),
+    env.DB.prepare("UPDATE draft SET version = version + 1, json = NULL WHERE version = ?").bind(version),
+    env.DB.prepare("DELETE FROM content WHERE rev <= (SELECT MAX(rev) FROM content) - ?").bind(REVISIONS_KEPT),
+  ]);
+  return inserted.meta.changes ? json({ version: version + 1 }) : conflict();
+}
+
+async function discard(request, env) {
+  const { version } = await request.json().catch(() => ({}));
+  const done = await env.DB.prepare("UPDATE draft SET version = version + 1, json = NULL WHERE version = ?")
+    .bind(Number(version)).run();
+  return done.meta.changes ? json(await working(env)) : conflict();
+}
+
+/** The public page rendered from the draft, plus its colours and unpublished photos. Admins only. */
+async function preview(request, env, url) {
+  const headers = { ...BASE_HEADERS, "Cache-Control": "no-store", "X-Robots-Tag": "noindex" };
+  if (!(await currentAdmin(request, env))) return new Response("Please sign in at /admin.", { status: 401, headers });
+  if (url.pathname.startsWith("/admin/media/")) {
+    const photo = await getPhoto(env, url.pathname.slice("/admin/media/".length));
+    if (!photo) return new Response("Not found", { status: 404, headers });
+    return new Response(photo.data, {
+      headers: { ...headers, "Content-Type": photo.type, "Cache-Control": "private, max-age=3600", "Content-Security-Policy": "default-src 'none'" },
+    });
+  }
+  const content = draftForPreview((await working(env)).content);
+  if (url.pathname.endsWith(".css")) {
+    return new Response(renderPreviewTheme(content), { headers: { ...headers, "Content-Type": "text/css; charset=utf-8" } });
+  }
+  const template = await env.ASSETS.fetch(new URL("/", url));
+  return renderPreview(await template.text(), content, {
+    ...headers,
+    "Content-Type": "text/html; charset=utf-8",
+    "Content-Security-Policy": "frame-ancestors 'self'",
+  });
 }
 
 function sniffImage(b) {

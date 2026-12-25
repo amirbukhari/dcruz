@@ -107,7 +107,7 @@ function structuredData(source, c) {
   return JSON.stringify(data, null, 1).replace(/</g, "\\u003c");
 }
 
-export function renderHome(template, { rev, content: c }, headers) {
+export function renderHome(template, { rev, content: c }, headers, themeHref = `/theme.css?v=${rev}`) {
   const guitars = visible(c);
   const [first] = guitars;
   const featured = guitars.find((g) => g.featured);
@@ -126,7 +126,7 @@ export function renderHome(template, { rev, content: c }, headers) {
   let jsonLd = "";
   const paragraphs = c.about.body.split(/\n\s*\n/).filter((p) => p.trim());
   const rewriter = new HTMLRewriter()
-    .on('link[rel="stylesheet"]', { element: (el) => { el.after(`<link rel="stylesheet" href="/theme.css?v=${rev}">`, html); } })
+    .on('link[rel="stylesheet"]', { element: (el) => { el.after(`<link rel="stylesheet" href="${themeHref}">`, html); } })
     .on('link[rel="preload"][as="image"]', { element: (el) => { el.setAttribute("href", (first.hero || first.photo).src); } })
     .on('script[type="application/ld+json"]', {
       text(chunk) {
@@ -217,6 +217,26 @@ export function renderTheme(c) {
 #${g.id} .card-visual, #${g.id} .feature-media { --cardglow: ${g.glow}; }`;
   }).join("\n");
 }
+
+/**
+ * The same page from the draft, served at /admin/preview: relative URLs are made absolute
+ * and photos come from /admin/media, which also serves unpublished ones to admins.
+ */
+export function renderPreview(template, content, headers) {
+  const fix = (url) => (url.startsWith("/media/") ? `/admin${url}` : /^(\/|#|[a-z]+:)/i.test(url) || !url ? url : `/${url}`);
+  const rewriter = new HTMLRewriter();
+  for (const name of ["src", "href", "data-img", "data-full"]) {
+    rewriter.on(`[${name}]`, { element: (el) => { el.setAttribute(name, fix(el.getAttribute(name))); } });
+  }
+  rewriter.on("[srcset]", {
+    element: (el) => { el.setAttribute("srcset", el.getAttribute("srcset").split(",").map((part) => fix(part.trim())).join(", ")); },
+  });
+  return rewriter.transform(renderHome(template, { content }, headers, "/admin/preview-theme.css"));
+}
+
+/** Draft colours, and no scroll-in animations: the preview reloads on every edit. */
+export const renderPreviewTheme = (c) =>
+  `${renderTheme(c)}\n.reveal { opacity: 1 !important; transform: none !important; transition: none !important; animation: none !important; }`;
 
 export function renderSitemap({ savedAt, content }) {
   const images = visible(content).map((g) => `

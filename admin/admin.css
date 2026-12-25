@@ -19,7 +19,7 @@ a { color: var(--accent); }
 .message.error { color: var(--danger); }
 .message:empty { display: none; }
 
-#editor { max-width: 860px; margin: 0 auto; padding: 0 1rem 7rem; }
+#editor { max-width: 860px; margin: 0 auto; padding: 0 1rem 8rem; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; padding: 1rem 0; }
 #who { color: var(--muted); margin-right: auto; overflow-wrap: anywhere; }
 #sections { position: sticky; top: 0; z-index: 1; display: flex; gap: 1.25rem; overflow-x: auto; padding: 0.9rem 0; background: var(--bg); border-bottom: 1px solid var(--border); }
@@ -57,8 +57,32 @@ button.danger { color: var(--danger); }
 .photo > div { min-width: 0; flex: 1; }
 input[type="file"] { padding: 0.45rem; }
 
-.savebar { position: fixed; inset: auto 0 0; display: flex; justify-content: flex-end; align-items: center; gap: 1rem; padding: 0.9rem max(1rem, calc((100vw - 828px) / 2)); background: var(--panel); border-top: 1px solid var(--border); }
-.savebar .message { flex: 1; }
+.savebar { position: fixed; inset: auto 0 0; display: flex; justify-content: flex-end; align-items: center; gap: 1rem; padding: 0.9rem 1rem; background: var(--panel); border-top: 1px solid var(--border); }
+.savebar .message { flex: 1; min-width: 0; }
 .savebar button { flex: none; }
 /* Google's button is a light-scheme iframe; without this it gets a white box around it */
 #googleButton { color-scheme: light; }
+
+/* ---------- live preview ---------- */
+.previewbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; padding: 0.6rem 1rem; border-bottom: 1px solid var(--border); }
+.previewbar button[aria-pressed="true"] { background: var(--field); border-color: var(--accent); }
+#preview { display: flex; flex-direction: column; background: var(--panel); }
+#stage { position: relative; flex: 1; overflow: hidden; }
+/* two stacked frames: the next version loads behind the current one, then they swap */
+#stage iframe { position: absolute; top: 0; border: 0; background: var(--bg); transform-origin: 0 0; opacity: 0; pointer-events: none; }
+#stage iframe.current { opacity: 1; pointer-events: auto; }
+
+@media (min-width: 1000px) {
+  .narrow { display: none; }
+  #workspace { display: grid; grid-template-columns: minmax(400px, 2fr) 3fr; }
+  #editor { width: 100%; }
+  #preview { position: sticky; top: 0; height: 100vh; border-left: 1px solid var(--border); }
+  .savebar { right: auto; width: calc(max(400px, 40vw)); }
+}
+@media (max-width: 999px) {
+  #preview { position: fixed; inset: 0; z-index: 2; visibility: hidden; }
+  .previewing #preview { visibility: visible; }
+  .previewing { overflow: hidden; }
+  .savebar { flex-wrap: wrap; gap: 0.6rem; }
+  .savebar .message { flex-basis: 100%; }
+}

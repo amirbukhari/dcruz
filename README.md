@@ -8,7 +8,9 @@ Plain HTML/CSS/JS on a Cloudflare Worker, live at https://dcruzguitars.com. Dark
 
 Sign in with Google at https://dcruzguitars.com/admin. Hero and about text, guitars and
 photos, starting prices, testimonials, ordering terms, contact details and social links are
-edited there and go live on save. The last 50 saves are kept in the `content` table.
+edited there. Edits save to a draft as you type, shown in the preview beside the form. **Publish**
+puts the draft on the site; **Discard draft** goes back to what is published. The last 50
+published versions are kept in the `content` table.
 
 **Who can sign in:** the Worker secret `ADMIN_EMAILS`, a comma-separated list. It is a secret
 because this repo is public. Setting it replaces the whole list and takes effect right away:
