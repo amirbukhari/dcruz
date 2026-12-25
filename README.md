@@ -26,6 +26,19 @@ boots the JS in a headless browser (smoke test), and asserts Lighthouse
 scores (accessibility / best-practices / SEO ≥ 0.95, performance ≥ 0.85,
 median of 3 runs). A red check means the deploy is blocked, not shipped broken.
 
+## Hosting on Cloudflare
+
+`cloudflare/build.sh` builds the same source for a domain root (rewriting the
+`/dcruz/` paths and absolute URLs, and adding response headers), and
+`cloudflare/wrangler.jsonc` deploys it as a static-assets Worker named `dcruz`:
+
+```bash
+SITE_URL=https://<public-origin> cloudflare/build.sh
+npx wrangler deploy -c cloudflare/wrangler.jsonc
+```
+
+Rebuild with the new `SITE_URL` when the domain changes. Deploys are manual.
+
 ## Rolling back a bad deploy
 
 The deploy is a pure function of the default branch, so recovery is a git revert —
