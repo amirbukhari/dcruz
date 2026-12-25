@@ -28,9 +28,9 @@ blocked by the page's CSP.
 kept as one edit. Nothing is ever deleted: restoring or republishing adds a new entry on top.
 
 **Assistant:** runs on Workers AI (the `AI` binding, no API key), model `@cf/google/gemma-4-26b-a4b-it`.
-It only has tools for the content of the site and only changes the draft. Workers AI includes 10,000
-neurons a day, reset at 00:00 UTC; a message uses about 60 to 130. Past that the Assistant stops for
-the day on the Workers Free plan, and costs $0.011 per 1,000 neurons on Workers Paid.
+It only has tools for the content of the site and only changes the draft. The app
+sets no usage limits; Cloudflare bills usage above 10,000 free neurons a day (reset at 00:00 UTC) on
+Workers Paid, and refuses it on Workers Free. A short request uses about 60 to 130.
 
 **Who can sign in:** the Worker secret `ADMIN_EMAILS`, a comma-separated list. It is a secret
 because this repo is public. Setting it replaces the whole list and takes effect right away:

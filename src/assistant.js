@@ -10,9 +10,9 @@ import { diffContent } from "./history.js";
 import { Problem, working, writeDraft } from "./versions.js";
 
 const MODEL = "@cf/google/gemma-4-26b-a4b-it";
-const MAX_ROUNDS = 8;
-const MAX_TOKENS = 2000; // per reply
-const MAX_HISTORY = 12; // earlier chat messages sent along
+// Not usage limits: how much anyone uses this is never counted or capped here.
+const STUCK_AFTER = 50; // model calls for one message; only a model going in circles gets there
+const REPLY_TOKENS = 16000; // has to be set, because the model's own default cuts replies short
 
 /* ---------- describing the site to the model ---------- */
 
@@ -241,22 +241,18 @@ function runTool(state, call, ctx) {
 
 async function ask(env, messages) {
   try {
-    const response = await env.AI.run(MODEL, { messages, tools: SPECS, tool_choice: "auto", max_completion_tokens: MAX_TOKENS, temperature: 0.2 });
+    const response = await env.AI.run(MODEL, { messages, tools: SPECS, tool_choice: "auto", max_completion_tokens: REPLY_TOKENS, temperature: 0.2 });
     const message = response?.choices?.[0]?.message;
     if (!message) throw new Error("no message in the reply");
     return { message, usage: response.usage };
   } catch (err) {
     console.error("assistant", err);
-    // 3036 / 4006: the account's free allocation for today is used up
-    if (/\b(3036|4006)\b|daily free allocation|neurons/i.test(String(err?.message))) {
-      throw new Problem("The Assistant has used up today’s free allowance. It starts again at midnight UTC (7 or 8 pm in Ontario). Everything else in the editor still works.", 429);
-    }
-    throw new Problem("The Assistant could not answer just now, and nothing was changed. Please try again in a moment.", 502);
+    throw new Problem("The Assistant could not answer just now, and nothing was changed. Please try again later.", 502);
   }
 }
 
 function readFiles(files) {
-  if (!Array.isArray(files) || files.length > 20) throw new Problem("Too many files in this chat. Start a new one.");
+  if (!Array.isArray(files)) throw new Problem("Bad request.");
   const photo = { kind: "photo", label: "File", required: true };
   const font = { kind: "font", label: "File" };
   try {
@@ -281,7 +277,7 @@ function photosIn(value, found = new Map()) {
 /** One message from the person: the model works on a copy, which is saved once at the end. */
 export async function chat(env, email, version, { messages, files = [] }) {
   if (!Array.isArray(messages) || !messages.length || messages.at(-1)?.role !== "user") throw new Problem("Bad request.");
-  const history = messages.slice(-MAX_HISTORY).map((m) => ({ role: m?.role === "user" ? "user" : "assistant", content: String(m?.content ?? "").slice(0, 8000) }));
+  const history = messages.map((m) => ({ role: m?.role === "user" ? "user" : "assistant", content: String(m?.content ?? "") }));
   while (history[0].role !== "user") history.shift();
   const draft = await working(env);
   if (draft.version !== version) throw new Problem("This site was changed in another tab or by someone else. Reload to get the latest version.", 409);
@@ -291,7 +287,7 @@ export async function chat(env, email, version, { messages, files = [] }) {
   const talk = [{ role: "system", content: prompt(draft.content, ctx.files) }, ...history];
   const usage = { prompt_tokens: 0, completion_tokens: 0 };
   let reply = "";
-  for (let round = 0; round < MAX_ROUNDS; round++) {
+  for (let round = 0; round < STUCK_AFTER; round++) {
     const answer = await ask(env, talk);
     for (const key of Object.keys(usage)) usage[key] += answer.usage?.[key] ?? 0;
     const calls = answer.message.tool_calls ?? [];

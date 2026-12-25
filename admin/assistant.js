@@ -14,7 +14,7 @@ export function assistantPanel(app) {
   log.setAttribute("aria-label", "Conversation");
   const chips = el("ul", { className: "chips" });
   const status = statusLine();
-  const input = el("textarea", { rows: 3, maxLength: 4000, placeholder: "e.g. Set this as the logo" });
+  const input = el("textarea", { rows: 3, placeholder: "e.g. Set this as the logo" });
   const picker = el("input", { type: "file", multiple: true, accept: "image/jpeg,image/png,image/webp,.woff2", hidden: true });
   const sendButton = button("Send", () => send(), "primary");
   const attach = button("Attach a file", () => picker.click());

@@ -207,9 +207,25 @@ test("the Assistant's tools cover the site, check every value, and stop at the d
   assert.equal((await me.history("edits")).items.length, edits, "no change, no entry");
 
   assert.deepEqual((await me.ask("write my essay")).data.changes, []);
-  const quota = await me.ask("quota");
-  assert.equal(quota.status, 429);
-  assert.match(quota.data.error, /free allowance/);
+  const failed = await me.ask("fail");
+  assert.equal(failed.status, 502);
+  assert.match(failed.data.error, /nothing was changed/);
   assert.equal((await me.ask("Set this as the logo file1", [{ name: "x", photo: { src: "https://evil.example/x.png", width: 1, height: 1 } }])).status, 400);
   assert.equal((await me.call("POST", "assistant", JSON.stringify({ version: me.version - 1, messages: [{ role: "user", content: "hi" }] }))).status, 409);
+});
+
+test("the Assistant has no usage limits: long chats, many files and many messages all go through", async () => {
+  const me = await editor();
+  const { data: photo } = await me.call("POST", "photos?w=337&h=966", readFileSync("assets/guitar-red.webp"));
+  const files = Array.from({ length: 40 }, (_, i) => ({ name: `${i}.webp`, photo }));
+  const chat = Array.from({ length: 60 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `message ${i} ` + "x".repeat(i ? 10 : 9000) }));
+  const { status, data } = await me.send("POST", "assistant", { messages: [...chat, { role: "user", content: "how long is this chat" }], files });
+  assert.equal(status, 200, data.error);
+  const [, count, first] = /^(\d+) messages, first (\d+)$/.exec(data.reply);
+  assert.equal(Number(count), 61);
+  assert.equal(Number(first), chat[0].content.length);
+  assert.equal((await me.send("POST", "assistant", { messages: [{ role: "user", content: "Set this as the logo file40" }], files })).status, 200);
+  for (let i = 0; i < 100; i++) assert.equal((await me.ask("hello")).status, 200);
+  const steps = await me.ask("20 steps");
+  assert.equal(steps.data.reply, "done after 20");
 });
