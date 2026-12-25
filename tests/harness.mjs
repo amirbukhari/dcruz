@@ -80,7 +80,9 @@ export function client(ip = `10.0.0.${++ipCount}`) {
       const [, name, value] = /^([^=]+)=([^;]*)/.exec(line);
       if (value) jar.set(name, value); else jar.delete(name);
     }
-    return { status: response.status, cookies: response.headers.getSetCookie(), data: await response.json() };
+    // the Assistant answers with one line of JSON per step; the last one has the reply
+    const events = (await response.text()).trim().split("\n").map((line) => JSON.parse(line));
+    return { status: response.status, cookies: response.headers.getSetCookie(), data: events.at(-1), events };
   };
   return { jar, call };
 }

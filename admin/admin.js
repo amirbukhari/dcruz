@@ -10,7 +10,7 @@ import { historyPanel } from "./history.js";
 import { locate } from "./locate.js";
 import { blank, CONTACT, FOOTER, GUITAR, PAGE, SECTIONS, SITE, THEME } from "./schema.js";
 import { search } from "./search.js";
-import { $, api, button, changeList, confirmPublish, el, heading, hint, labelled, row, say, select, statusLine } from "./ui.js";
+import { $, api, button, changeList, confirmPublish, el, heading, hint, labelled, row, say, select, statusLine, stream } from "./ui.js";
 
 let content = null;
 let defaults = null; // the original site, for starting over
@@ -23,6 +23,7 @@ let saving = null; // the save in flight
 let timer = 0;
 let uploads = 0;
 let busy = false; // publishing, discarding, restoring, or the Assistant is working
+let chatting = false; // busy because the Assistant is working
 let viewing = null; // the older version in the preview, as { name, title, live }, or null for the draft
 
 function buttons() {
@@ -593,20 +594,35 @@ function historyArea() {
 
 const assistant = assistantPanel({
   upload: store,
-  async send(messages, files) {
-    if (busy || uploads) throw new Error("Wait for the current change to finish, then try again.");
+  async send(messages, files, onProgress) {
+    if (busy || uploads) throw new Error("Another change is still being saved. Try again in a moment.");
     let answer;
     await finish(async () => {
       await saveDraft();
-      answer = await api("POST", "assistant", JSON.stringify({ version, messages, files }));
-      if (answer.changes.length) {
-        replaceContent(answer);
+      if (viewing) view(null);
+      let seen = version;
+      answer = await stream("assistant", JSON.stringify({ version, messages, files }), (event) => {
+        if (event.version === seen) return;
+        seen = event.version;
+        ({ version, hasDraft, content } = event);
+        dirty = false;
+        if (!event.reply) onProgress(event.changes);
         say("saveMessage", "Draft saved. Not on the website until you publish.");
-      }
-    }, true);
+        showChange(event.changes.at(-1)?.path ?? "");
+      });
+    }, { rethrow: true, chatting: true });
     return answer;
   },
 });
+
+/** Shows the page and section where something changed in the preview. */
+function showChange(path) {
+  const [, page, section] = /^pages\.([^.]+)(?:\.sections\.([^.]+))?/.exec(path) ?? [];
+  if (content.pages.some((p) => p.id === page) && page !== pageId) { pageId = page; newPage = true; }
+  if (!content.pages.some((p) => p.id === pageId)) { pageId = content.pages[0].id; newPage = true; }
+  scrollTarget = section ?? (path.startsWith("guitars") ? "guitars" : "");
+  refreshPreview();
+}
 
 const HELP = {
   assistant: "The quickest way to change something. Tell it what you want, such as “set this as the logo”, and drop in pictures. It only changes the draft.",
@@ -653,6 +669,13 @@ function draw() {
   drawLinks();
   $("areaTitle").textContent = AREAS[area].label;
   $("fields").replaceChildren(...AREAS[area].panel());
+  $("editor").dataset.area = area; // the chat fills the screen, the forms scroll
+  lockPanel();
+  if (area === "assistant") assistant.focus();
+}
+/** While something is being saved the forms are locked. The chat stays usable while it works. */
+function lockPanel() {
+  $("panel").inert = busy && !(chatting && area === "assistant");
 }
 
 /**
@@ -746,10 +769,11 @@ function replaceContent(state) {
 }
 
 /** Runs one change on the server with the form locked. `rethrow` lets the caller report the error. */
-async function finish(action, rethrow) {
+async function finish(action, { rethrow = false, chatting: byChat = false } = {}) {
   if (busy || uploads) return;
   busy = true;
-  $("panel").inert = true;
+  chatting = byChat;
+  lockPanel();
   buttons();
   try {
     await action();
@@ -758,9 +782,10 @@ async function finish(action, rethrow) {
     if (err.status === 401) signedOut(err.message);
     if (rethrow) throw err;
   } finally {
-    busy = false;
-    $("panel").inert = false;
+    busy = chatting = false;
+    lockPanel();
     buttons();
+    if (byChat && area !== "assistant") draw(); // the forms still show what was there before
   }
 }
 

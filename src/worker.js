@@ -172,11 +172,24 @@ async function admin(request, env, url) {
   if (!email) return json({ error: "Please sign in again." }, 401);
   if (route === "POST photos") return uploadPhoto(request, env, url);
   try {
-    return json(await content(route, request, env, url, email));
+    const answer = await content(route, request, env, url, email);
+    return typeof answer === "function" ? stream(answer) : json(answer);
   } catch (err) {
     if (err instanceof Problem) return json({ error: err.message }, err.status);
     throw err;
   }
+}
+
+/** Sends what `work` reports while it is still going, as one line of JSON each. */
+function stream(work) {
+  const { readable, writable } = new TransformStream();
+  const writer = writable.getWriter();
+  const emit = (event) => writer.write(new TextEncoder().encode(JSON.stringify(event) + "\n"));
+  work(emit).catch((err) => {
+    if (!(err instanceof Problem)) console.error(err);
+    return emit({ error: err instanceof Problem ? err.message : "Something went wrong on the site’s side. What was changed so far is in the draft." });
+  }).catch(() => {}).finally(() => writer.close().catch(() => {}));
+  return new Response(readable, { headers: { ...BASE_HEADERS, "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store, no-transform" } });
 }
 
 /** Everything that reads or changes the draft, the published versions and the history. */

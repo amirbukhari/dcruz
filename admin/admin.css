@@ -105,17 +105,40 @@ dialog h2 { margin: 0; }
 dialog::backdrop { background: rgba(0, 0, 0, 0.7); }
 
 /* ---------- assistant ---------- */
-.chat { display: grid; gap: 0.75rem; margin-top: 1rem; }
-.bubble { max-width: 90%; padding: 0.75rem 1rem; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; }
+/* the conversation scrolls, the message box stays at the bottom */
+#editor[data-area="assistant"] { height: 100vh; height: 100dvh; }
+[data-area="assistant"] #panel { flex: 1 0 17rem; display: flex; flex-direction: column; min-height: 0; padding-bottom: 0; }
+[data-area="assistant"] #fields { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+[data-area="assistant"] h1 { margin-top: 0.75rem; font-size: 1.25rem; }
+[data-area="assistant"] .guide { flex: 0 1 auto; min-height: 0; overflow: auto; }
+.chat { scrollbar-width: thin; scrollbar-color: var(--border) transparent; flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 0.6rem; padding: 0.25rem 0.25rem 0.75rem; }
+.chat > :first-child { margin-top: auto; }
+.bubble { flex: none; max-width: 88%; padding: 0.6rem 0.9rem; background: var(--panel); border: 1px solid var(--border); border-radius: 16px 16px 16px 4px; overflow-wrap: anywhere; }
 .bubble p { margin: 0; white-space: pre-wrap; }
 .bubble .hint { margin-top: 0.6rem; }
-.bubble.me { justify-self: end; background: var(--field); }
-.bubble img { display: block; max-width: 160px; max-height: 120px; margin-top: 0.5rem; }
+.bubble.me { align-self: flex-end; background: var(--accent); border-color: var(--accent); color: #0e0b07; border-radius: 16px 16px 4px 16px; }
+.bubble.problem { border-color: var(--danger); }
+.bubble > button { margin-top: 0.6rem; }
+.ideas { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.6rem; }
+.ideas button { font-size: 0.875rem; border-radius: 99px; }
+.dots { display: inline-flex; gap: 0.3rem; padding: 0.4rem 0; }
+.dots i { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--muted); animation: typing 1.2s infinite ease-in-out; }
+.dots i:nth-child(2) { animation-delay: 0.15s; }
+.dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes typing { 0%, 60%, 100% { opacity: 0.35; transform: none; } 30% { opacity: 1; transform: translateY(-4px); } }
+.bubble img { display: block; max-width: 160px; max-height: 120px; margin-top: 0.5rem; padding: 0.25rem; background: var(--field); border-radius: 8px; }
 .chips { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
 .chips li { display: flex; align-items: center; gap: 0.75rem; }
 .chips span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .chips img { width: 56px; height: 44px; object-fit: contain; background: var(--field); border-radius: 8px; }
-.dropzone { margin-top: 1rem; padding: 1rem; border: 1px dashed var(--border); border-radius: 8px; }
+.dropzone { flex: none; padding: 0.6rem 0 0.5rem; border-top: 1px solid var(--border); }
+.dropzone .chips:not(:empty) { margin-bottom: 0.5rem; }
+.composer { display: flex; align-items: flex-end; gap: 0.5rem; }
+.composer textarea { flex: 1; width: auto; min-width: 0; height: 44px; max-height: 160px; resize: none; border-radius: 22px; padding: 0.6rem 1rem; }
+.composer button { flex: none; border-radius: 22px; }
+.attach { width: 44px; padding: 0; font-size: 1.375rem; line-height: 1; }
+.composer-foot { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 0.25rem; }
+button.quiet { flex: none; border-color: transparent; color: var(--muted); font-size: 0.875rem; }
 .dropping #editor { outline: 3px dashed var(--accent); outline-offset: -6px; }
 
 .savebar { position: sticky; bottom: 0; z-index: 1; display: flex; justify-content: flex-end; align-items: center; gap: 1rem; margin: 0 -1rem; padding: 0.9rem 1rem; background: var(--panel); border-top: 1px solid var(--border); }
@@ -150,8 +173,15 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.7); }
   .previewing #preview { visibility: visible; }
   .previewing { overflow: hidden; }
   .savebar { flex-wrap: wrap; gap: 0.6rem; }
+  #workspace:has([data-area="assistant"]) { display: flex; flex-direction: column; height: 100dvh; }
+  #workspace:has([data-area="assistant"]) #editor { flex: 1; height: auto; min-height: 0; }
+  [data-area="assistant"] #panel { flex-basis: 12rem; }
+  #areas { flex-wrap: nowrap; overflow-x: auto; }
+  #areas button { flex: none; }
+  #areas small { display: none; }
   .savebar .message { flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .dots i { animation: none; opacity: 0.7; }
   .found { animation: none; outline: 3px solid var(--accent); outline-offset: 6px; }
 }

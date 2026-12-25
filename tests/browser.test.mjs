@@ -162,6 +162,27 @@ test("with click-to-edit off, the preview can be browsed, and stays usable", asy
   await until(`document.getElementById("saveMessage").textContent.startsWith("Draft discarded")`);
 });
 
+test("the chat: Enter sends, it shows it is typing, and the preview changes before the reply", async () => {
+  await run(`document.querySelector('#areas [data-area="assistant"]').click()`);
+  const box = await run(`(() => { const t = document.querySelector(".dropzone textarea").getBoundingClientRect(); return { height: t.height, bottom: t.bottom, inner: innerHeight }; })()`);
+  assert.ok(box.height <= 48 && box.bottom < box.inner, JSON.stringify(box));
+  await run(`document.querySelector(".dropzone textarea").focus()`);
+  await call("Input.insertText", { text: "instead of ready to play. lets do , ready to JAM" });
+  await call("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+  await until(`document.querySelector(".bubble.typing .dots")?.checkVisibility()`);
+  assert.equal(await run(`document.querySelector(".dropzone textarea").value`), "");
+  assert.equal(await run(`document.getElementById("panel").inert`), false, "the chat stays usable");
+  await until(`document.querySelector(".bubble.typing")?.textContent.includes("ready to JAM")`);
+  await until(`${FRAME}?.querySelector("h1")?.textContent.includes("ready to JAM")`);
+  assert.ok(await run(`Boolean(document.querySelector(".bubble.typing"))`), "the preview is ahead of the reply");
+  await shot("4b-typing");
+  await until(`!document.querySelector(".bubble.typing") && document.querySelector(".chat").lastElementChild.textContent.includes("now reads")`);
+  assert.equal(await run(`document.activeElement.tagName`), "TEXTAREA");
+  await shot("4c-chat");
+  await press("Discard draft", ".savebar");
+  await until(`document.getElementById("saveMessage").textContent.startsWith("Draft discarded")`);
+});
+
 test("a dropped picture and “set this as the logo” change the logo in the draft", async () => {
   await run(`document.querySelector('#areas [data-area="brand"]').click()`);
   // a real file drop, on the form rather than on the chat
@@ -171,7 +192,7 @@ test("a dropped picture and “set this as the logo” change the logo in the dr
   assert.equal(await area(), "assistant");
   await run(`document.querySelector(".dropzone textarea").value = "Set this as the logo"`);
   await press("Send");
-  await until(`document.querySelector(".bubble.them")?.textContent.includes("Brand › Logo")`);
+  await until(`!document.querySelector(".bubble.typing") && document.querySelector(".chat").textContent.includes("Brand › Logo")`);
   await until(`${FRAME}?.querySelector(".site-header .brand-logo")?.getAttribute("src").startsWith("/admin/media/")`);
   await shot("4-assistant");
   assert.ok(!(await publicPage()).includes("/media/"), "the website is unchanged");
@@ -227,6 +248,9 @@ test("on a phone, clicking the preview returns to the form", async () => {
   await call("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true });
   await run(`document.querySelector('#areas [data-area="pages"]').click()`);
   await shot("7-phone");
+  await run(`document.querySelector('#areas [data-area="assistant"]').click()`);
+  assert.ok(await run(`document.querySelector(".dropzone textarea").getBoundingClientRect().bottom < innerHeight`), "the message box is on screen");
+  await shot("8-phone-chat");
   assert.ok(await run(`document.documentElement.scrollWidth <= 390`), "no sideways scrolling");
   await run(`document.getElementById("showPreview").click()`);
   await clickPreview(".site-header .brand-logo");

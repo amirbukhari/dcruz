@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { plain } from "../admin/edit.js";
+import { findReplace } from "../src/replace.js";
 import { ADMIN, attempt, get, page } from "./harness.mjs";
 
 /** A signed-in editor that keeps track of the draft version. */
@@ -207,11 +208,67 @@ test("the Assistant's tools cover the site, check every value, and stop at the d
   assert.equal((await me.history("edits")).items.length, edits, "no change, no entry");
 
   assert.deepEqual((await me.ask("write my essay")).data.changes, []);
-  const failed = await me.ask("fail");
-  assert.equal(failed.status, 502);
-  assert.match(failed.data.error, /nothing was changed/);
   assert.equal((await me.ask("Set this as the logo file1", [{ name: "x", photo: { src: "https://evil.example/x.png", width: 1, height: 1 } }])).status, 400);
   assert.equal((await me.call("POST", "assistant", JSON.stringify({ version: me.version - 1, messages: [{ role: "user", content: "hi" }] }))).status, 409);
+});
+
+const HIS = "instead of ready to play. lets do , ready to JAM";
+
+test("the Assistant does what Amir typed, shows it step by step, and keeps one history entry", async () => {
+  const me = await editor();
+  await me.save((c) => { hero(c).title = "Custom electrics, *ready to play*."; });
+  const before = (await me.history("edits")).items.length;
+  const { data, events } = await me.ask(HIS);
+  assert.equal(hero(me.content).title, "Custom electrics, *ready to JAM*.");
+  assert.equal(data.reply, "The headline now reads “Custom electrics, ready to JAM.”");
+  assert.equal(events.length, 2, "the change arrives before the reply");
+  assert.equal(events[0].reply, undefined);
+  assert.equal(hero(events[0].content).title, "Custom electrics, *ready to JAM*.");
+  assert.ok((await me.preview("")).text.includes("ready to JAM"));
+
+  assert.equal((await me.ask("20 steps")).data.reply, "done after 20");
+  const { items } = await me.history("edits");
+  assert.equal(items.length, before + 2);
+  assert.deepEqual(items[0].changes.map((c) => [c.label, c.after]), [["Contact › Location", "Town 19"]]);
+  assert.ok((await me.preview("version=" + items[0].name)).text.includes("Town 19"));
+});
+
+test("the Assistant always answers with what changed or a question", async () => {
+  const me = await editor();
+  const circles = (await me.ask("go in circles")).data;
+  assert.match(circles.reply, /Which words on the site should change.*\?$/);
+  assert.equal((await me.ask("only claim it")).data.reply, "Which headline do you mean?");
+  const half = (await me.ask("break halfway")).data;
+  assert.match(half.reply, /Contact › Location now says “Halfway”.*\?$/);
+  assert.equal(half.retry, false);
+  const down = (await me.ask("fail")).data;
+  assert.match(down.reply, /not answering right now, so nothing has changed\. Shall I try again\?/);
+  assert.equal(down.retry, true);
+  assert.equal((await me.ask("first model is down")).data.reply, "I can only help with this website.");
+  assert.ok((await me.ask('TOOLS [["edit_section",{"section":"hero","title":"Loose *arguments*"}]]')).data.changes.length, "a section type and loose fields work too");
+});
+
+test("find and replace covers the whole site and leaves links, tags and other words alone", async () => {
+  const me = await editor();
+  await me.send("POST", "discard");
+  const c = structuredClone(me.content);
+  const add = (type, fields) => c.pages[0].sections.push({ id: type + "-9", type, hidden: false, ...fields });
+  hero(c).title = "Custom *electrics, ready* to go";
+  add("text", { eyebrow: "", title: "D’Cruz  Shop", lede: "", body: "Shop at the [shop](https://shop.example/shop).\n**Workshop** and shop", buttonLabel: "", buttonLink: "", tint: false });
+  add("html", { html: '<a href="/shop" class="shop">Shop</a>' });
+  c.footer.tag = "The shop";
+  assert.equal(findReplace(c, "shop", "bench"), 6);
+  const [text, html] = c.pages[0].sections.slice(-2);
+  assert.equal(text.body, "Bench at the [bench](https://shop.example/shop).\n**Workshop** and bench");
+  assert.equal(html.html, '<a href="/shop" class="shop">Bench</a>');
+  assert.equal(c.footer.tag, "The bench");
+  assert.equal(findReplace(c, "d'cruz bench", "Phil's"), 1);
+  assert.equal(findReplace(c, "custom electrics", "Loud guitars"), 2);
+  assert.equal(hero(c).title, "Loud guitars, ready to go", "half a pair of stars is not left behind");
+  assert.equal(findReplace(c, "zebra", "x"), 0);
+  assert.throws(() => findReplace(c, hero(c).title, ""), /Headline/);
+  const none = (await me.ask('TOOLS [["find_replace",{"find":"zebra","replace":"x"}]]')).data;
+  assert.match(none.reply, /^Error, nothing changed: "zebra" is not on the site/);
 });
 
 test("the Assistant has no usage limits: long chats, many files and many messages all go through", async () => {

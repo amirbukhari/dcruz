@@ -14,13 +14,20 @@ globalThis.fetch = (input, init) =>
  * logo", "TOOLS [[name, args], …]" to call tools, and a few fixed phrases below; after a tool call it repeats the results.
  */
 const AI = {
-  async run(model, { messages, tools }) {
+  async run(model, { messages, tools, tool_choice }) {
     const answer = (message) => ({ choices: [{ message: { role: "assistant", ...message } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
+    const use = (name, args) => answer({ content: null, tool_calls: [{ id: "c" + messages.length, type: "function", function: { name, arguments: JSON.stringify(args) } }] });
     const last = messages.at(-1);
+    const asked = messages.findLast((m) => m.role === "user" && !m.content.startsWith("(From the editor")).content;
     const steps = messages.filter((m) => m.role === "tool").length;
-    if (messages.some((m) => m.content === "20 steps")) {
-      if (steps === 20) return answer({ content: "done after 20" });
-      return answer({ content: null, tool_calls: [{ id: `s${steps}`, type: "function", function: { name: "read", arguments: '{"what":"theme"}' } }] });
+    if (asked === "20 steps") return steps === 20 ? answer({ content: "done after 20" }) : use("set_contact", { location: `Town ${steps}` });
+    if (asked === "go in circles") return tool_choice === "none" ? answer({ content: "" }) : use("read", { what: "section", page: "home", section: "nowhere" });
+    if (asked === "only claim it") return answer({ content: last.content.startsWith("(From the editor") ? "Which headline do you mean?" : "The headline has been updated." });
+    if (asked === "break halfway") { if (steps) throw new Error("model unavailable"); return use("set_contact", { location: "Halfway" }); }
+    if (asked === "first model is down" && model.includes("deepseek")) throw new Error("model unavailable");
+    if (/instead of ready to play/.test(asked)) {
+      await new Promise((done) => setTimeout(done, 600)); // long enough to see that it is working
+      return steps ? answer({ content: "The headline now reads “Custom electrics, *ready to JAM*.”" }) : use("find_replace", { find: "ready to play", replace: "ready to JAM" });
     }
     if (last.role === "tool") {
       const results = messages.slice(messages.findLastIndex((m) => m.tool_calls) + 1);

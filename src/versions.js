@@ -58,8 +58,11 @@ const keepDraft = (env, version) => env.DB.prepare(
    WHERE id = 1 AND version = ? AND json IS NOT NULL AND json IS NOT (SELECT json FROM edits ORDER BY id DESC LIMIT 1)`,
 ).bind(version);
 
-/** Every change to the draft goes through here, and is recorded. Returns the new draft version. */
-export async function writeDraft(env, { email, version, content, kind = "edit", source = null, clear = false }) {
+/**
+ * Every change to the draft goes through here, and is recorded. Returns the new draft version.
+ * `entry` ({ from }: the content before) keeps several writes in one history entry, for the Assistant.
+ */
+export async function writeDraft(env, { email, version, content, kind = "edit", source = null, clear = false, entry = null }) {
   try {
     draftForPreview(content); // half-finished is fine, but it has to be something the editor can reopen
   } catch {
@@ -75,7 +78,10 @@ export async function writeDraft(env, { email, version, content, kind = "edit", 
   const merged = last && last.json === JSON.stringify(before.content) ? mergeTyping(last, email, now.getTime(), changes) : null;
 
   const steps = [keepDraft(env, version)];
-  if (merged) {
+  if (entry?.id) {
+    steps.push(env.DB.prepare(`UPDATE edits SET saved_at = ?, changes = ?, json = ? WHERE id = ? AND ${IS_CURRENT}`)
+      .bind(now.toISOString(), JSON.stringify(diffContent(entry.from, content)), text, entry.id, version));
+  } else if (merged) {
     steps.push(env.DB.prepare(`UPDATE edits SET saved_at = ?, changes = ?, json = ? WHERE id = ? AND ${IS_CURRENT}`)
       .bind(now.toISOString(), JSON.stringify(merged), text, last.id, version));
   } else if (changes.length || kind !== "edit") {
@@ -86,6 +92,7 @@ export async function writeDraft(env, { email, version, content, kind = "edit", 
     .bind(clear ? null : text, now.toISOString(), email, version));
   const results = await env.DB.batch(steps);
   if (!results.at(-1).meta.changes) throw conflict();
+  if (entry && !entry.id) entry.id = results.at(-2).meta.last_row_id;
   return version + 1;
 }
 

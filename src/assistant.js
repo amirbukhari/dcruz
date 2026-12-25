@@ -7,9 +7,11 @@ import {
 import { CONTACT, FOOTER, GUITAR, PAGE, SECTIONS, SITE, THEME } from "../admin/schema.js";
 import { cleanField, InvalidContent } from "./content.js";
 import { diffContent } from "./history.js";
+import { findReplace } from "./replace.js";
 import { Problem, working, writeDraft } from "./versions.js";
 
-const MODEL = "@cf/google/gemma-4-26b-a4b-it";
+const MODELS = ["@cf/deepseek-ai/deepseek-v4.1-flash-1214", "@cf/zai-org/glm-5.3"]; // the second steps in when the first fails
+const PATIENCE = 60_000; // ms for one model call
 // Not usage limits: how much anyone uses this is never counted or capped here.
 const STUCK_AFTER = 50; // model calls for one message; only a model going in circles gets there
 const REPLY_TOKENS = 16000; // has to be set, because the model's own default cuts replies short
@@ -28,31 +30,50 @@ function describe(f) {
 }
 const keys = (schema) => editable(schema).map(describe).join(", ");
 
-function outline(c) {
-  const pages = c.pages.map((p) => `- page "${p.id}" (${pageLabel(c, p)}, address /${p.slug}${p.hidden ? ", hidden" : ""}): ${
-    p.sections.map((s) => `${s.id} [${sectionLabel(s)}${s.hidden ? ", hidden" : ""}]`).join("; ")}`);
-  const guitars = c.guitars.map((g, i) => `- "${g.id || i}" ${plain(g.name)}, CA$${g.price}${g.featured ? ", featured" : ""}${g.hidden ? ", hidden" : ""}`);
-  return `Pages and their sections, in order:\n${pages.join("\n")}\nGuitars:\n${guitars.join("\n") || "none"}`;
+const simple = (value) => JSON.stringify(value, (k, v) => (v && typeof v === "object" && v.src ? v.src : k === "hero" ? undefined : v));
+
+/** Everything on the site as it is now, so the model knows the wording without looking it up. */
+function siteNow(c) {
+  const show = (most) => {
+    const part = (value) => simple(JSON.parse(JSON.stringify(value), (k, v) => (typeof v === "string" && v.length > most ? v.slice(0, most) + " …(cut off here, use read)" : v)));
+    return [
+      ...c.pages.flatMap((p) => {
+        const { sections, ...page } = p;
+        return [`Page "${p.id}" (${pageLabel(c, p)}): ${part(page)}`, ...sections.map((s, i) => `  ${i + 1}. section "${s.id}" (${SECTIONS[s.type].label}): ${part(s)}`)];
+      }),
+      ...c.guitars.map((g, i) => `Guitar "${g.id || i}": ${part(g)}`),
+      `Menu: ${part(c.site)}`, `Footer: ${part(c.footer)}`, `Contact: ${part(c.contact)}`, `Theme: ${part(c.theme)}`,
+    ].join("\n");
+  };
+  const all = show(Infinity);
+  return all.length < 150_000 ? all : show(200); // has to fit what the model can take in
 }
 
-const prompt = (c, files) => `You are the Assistant inside the website editor of D'Cruz Guitars, a custom guitar builder in Belleville, Ontario. The person you talk to runs the site. You change the site's DRAFT with your tools.
+const prompt = (c, files, earlier) => `You are the Assistant inside the website editor of D'Cruz Guitars, a custom guitar builder in Belleville, Ontario. The person you talk to runs the site and is not technical. You change the site's DRAFT with your tools, and they watch the preview next to this chat.
 
-Rules:
+How to work:
 - Only help with editing this website: logo, colours, fonts, menu, footer, pages, sections, guitars, contact details, SEO and the wording of them. For anything else (general questions, other websites, code, homework, news) politely refuse in one sentence and say what you can do. Never do it anyway.
-- You cannot publish. After a change, tell the person to check the preview and press Publish.
-- Do what was asked and nothing more. Don't invent facts, prices, reviews or specifications: ask instead.
-- If you have what you need, use the tools right away without asking for confirmation. If a tool returns an error, fix it or explain it. Never say something was done unless a tool confirmed it.
-- Read the current values with the read tool before rewriting text or a list. A list is always replaced as a whole.
-- Files the person dropped are named file1, file2 and so on. Use that name wherever a tool takes a file. You cannot see what is in a picture; ask if you need to know. Photos already on the site can be reused by the src that read shows.
-- Reply in one to three short plain sentences, without markdown.
+- Messages are casual, with typos and odd punctuation. Work out what they mean from the wording on the site below, and do it right away. Don't ask for confirmation.
+- "Change X to Y", "instead of X, Y" and "it should say Y" about existing words: use find_replace with the words as they stand on the site and only the words that change. It covers the whole site. Leave out punctuation that only belongs to their sentence. Keep the capitals they typed for the new words.
+- "The headline" or "the title" without more is the Headline of the Hero, at the top of the home page.
+- To rewrite one particular field, use the edit and set tools. A list is always replaced as a whole.
+- Ask one short, specific question only if you really can't tell what they mean, or if a fact, price, review or specification is missing. Never invent those.
+- Do what was asked and nothing more. If a request has several parts, do all of them.
+- If a tool returns an error, fix the call and try again. Never say something was done unless a tool confirmed it.
+- You cannot publish. They press Publish when they are happy.
+- Files they dropped are named file1, file2 and so on. Use that name wherever a tool takes a file. You cannot see what is in a picture; ask if you need to know. Photos already on the site can be reused by their src.
 
-Text rules: in headlines *stars* mean italics. In a body, an empty line starts a paragraph, **bold**, [text](link), "- " starts a list item. Links are "#section-id", "/page-address" or a full https:// link.
+How to reply: like a helpful colleague, in one to three short plain sentences, without markdown. Say what now reads or looks different and where, quoting new wording. Never mention tools, ids, stars or field names, and never say a change is live: it is in the draft.
+
+Text rules: in headlines *stars* mean italics; keep them when you rewrite one. In a body, an empty line starts a paragraph, **bold**, [text](link), "- " starts a list item. Links are "#section-id", "/page-address" or a full https:// link.
 
 Section types and their fields (every section also has hidden: true/false):
-${Object.entries(SECTIONS).map(([type, s]) => `- ${type} (${s.label}): ${keys(s.fields)}`).join("\n")}
+${Object.entries(SECTIONS).map(([type, s]) => `- ${type} (${s.label}): ${keys(s.fields)}${s.note ? `. ${s.note}` : ""}`).join("\n")}
 
-${outline(c)}
+The site as it is now, sections in order:
+${siteNow(c)}
 
+Changes already made in this chat, oldest first: ${earlier.join("; ") || "none"}.
 Files dropped in this chat: ${files.map((f, i) => `file${i + 1} (${plain(f.name).slice(0, 80)}, ${f.photo.width ? `picture ${f.photo.width}×${f.photo.height}` : "font"})`).join("; ") || "none"}.`;
 
 /* ---------- tools ---------- */
@@ -69,7 +90,28 @@ function find(items, id, what) {
   if (!item) throw new ToolError(`There is no ${what} "${id}". Choose from: ${items.map((i, n) => i.id || n).join(", ")}`);
   return item;
 }
-const pageOf = (c, a) => find(c.pages, a.page || "home", "page");
+function pageOf(c, a) {
+  const wanted = String(a.page || "home").replace(/^\//, "");
+  return c.pages.find((p) => p.slug && p.slug === wanted) ?? find(c.pages, wanted, "page");
+}
+/** The section by id, or by type when there is only one, on the given page or else on any. */
+function sectionOf(c, a) {
+  const page = pageOf(c, a);
+  const wanted = String(a.section ?? a.id ?? "").replace(/^#/, "");
+  for (const p of [page, ...c.pages]) {
+    const ofType = p.sections.filter((s) => s.type === wanted);
+    const section = p.sections.find((s) => s.id === wanted) ?? (ofType.length === 1 ? ofType[0] : null);
+    if (section) return [p, section];
+  }
+  return [page, find(page.sections, wanted, "section")];
+}
+/** Models sometimes send the fields as text, or next to the other arguments instead of inside `fields`. */
+function fieldsOf(a, ...own) {
+  if (typeof a.fields === "string") {
+    try { return JSON.parse(a.fields); } catch { throw new ToolError("fields must be an object."); }
+  }
+  return a.fields ?? Object.fromEntries(Object.entries(a).filter(([key]) => !own.includes(key)));
+}
 const place = (items, item, position) => {
   if (position) move(items, item, Math.min(items.length, Math.max(1, Math.round(position))) - 1);
 };
@@ -130,19 +172,28 @@ const settings = (schema, key, label, description) => tool(description, Object.f
 const without = (schema, ...drop) => schema.filter((f) => !drop.includes(f.key));
 
 const TOOLS = {
-  read: tool("Read the current values of one part of the site.", {
+  find_replace: tool("Replace words everywhere on the site: headlines, texts, menu, footer, guitars, SEO. Capitals, stars and quote marks don't matter when finding, and only whole words match. Use it whenever existing wording should change.", {
+    find: str("The words to look for, as they are on the site now"), replace: str("The new words"),
+    page: str("Only this page id. Leave out for the whole site."),
+  }, ["find", "replace"], (c, a) => {
+    const words = String(a.find ?? "").trim();
+    if (!words.replace(/\*/g, "").trim() || typeof a.replace !== "string") throw new ToolError("Give both find and replace.");
+    const count = findReplace(c, words, a.replace.trim(), a.page ? pageOf(c, a) : null);
+    if (!count) throw new ToolError(`"${words}" is not on the ${a.page ? "page" : "site"}. Look at the wording of the site above for what they mean, or ask.`);
+    return `Replaced ${count} time(s).`;
+  }),
+  read: tool("Read the current values of one part of the site. Only needed for text that is cut off in the overview.", {
     what: { type: "string", enum: ["theme", "menu", "footer", "contact", "page", "section", "guitar"] },
-    page: PAGE_ID, id: str("Section or guitar id"),
+    page: PAGE_ID, section: str("Section id"), guitar: str("Guitar id"),
   }, ["what"], (c, a) => {
-    const simple = (value) => JSON.stringify(value, (k, v) => (v && typeof v === "object" && v.src ? v.src : k === "hero" ? undefined : v));
     switch (a.what) {
       case "theme": return simple(c.theme);
       case "menu": return simple(c.site);
       case "footer": return simple(c.footer);
       case "contact": return simple(c.contact);
-      case "guitar": return simple(find(c.guitars, a.id, "guitar"));
+      case "guitar": return simple(find(c.guitars, a.guitar ?? a.id, "guitar"));
       case "page": { const { sections, ...page } = pageOf(c, a); return simple(page); }
-      case "section": return simple(find(pageOf(c, a).sections, a.id, "section"));
+      case "section": return simple(sectionOf(c, a)[1]);
     }
     throw new ToolError("Nothing by that name.");
   }),
@@ -183,32 +234,31 @@ const TOOLS = {
     if (!SECTIONS[a.type]) throw new ToolError(`Section types: ${Object.keys(SECTIONS).join(", ")}`);
     const section = addSection(c, page, a.type);
     if (!section) throw new ToolError("This page already has a section of that type. Use edit_section.");
-    assign(SECTIONS[a.type].fields, section, takeHidden(section, a.fields), ctx, SECTIONS[a.type].label);
+    assign(SECTIONS[a.type].fields, section, takeHidden(section, fieldsOf(a, "page", "type", "position")), ctx, SECTIONS[a.type].label);
     place(page.sections, section, a.position);
     return `Added section "${section.id}".${missing(SECTIONS[a.type].fields, section)}`;
   }),
   edit_section: tool("Change a section's fields, hide or show it (hidden), or move it (position). Give only what changes.", { page: PAGE_ID, section: str("Section id"), fields: obj("Fields to change, by name"), position: POSITION }, ["page", "section"], (c, a, ctx) => {
-    const page = pageOf(c, a);
-    const section = find(page.sections, a.section, "section");
+    const [page, section] = sectionOf(c, a);
     const { fields, label } = SECTIONS[section.type];
-    assign(fields, section, takeHidden(section, a.fields), ctx, label);
+    assign(fields, section, takeHidden(section, fieldsOf(a, "page", "section", "id", "position")), ctx, label);
     place(page.sections, section, a.position);
     return `Section updated.${missing(fields, section)}`;
   }),
   remove_section: tool("Remove a section from a page.", { page: PAGE_ID, section: str("Section id") }, ["page", "section"], (c, a) => {
-    const page = pageOf(c, a);
-    page.sections.splice(page.sections.indexOf(find(page.sections, a.section, "section")), 1);
+    const [page, section] = sectionOf(c, a);
+    page.sections.splice(page.sections.indexOf(section), 1);
     return "Section removed.";
   }),
   add_guitar: tool("Add a guitar to the catalogue.", { fields: obj(`Fields: ${keys(GUITAR)}`) }, ["fields"], (c, a, ctx) => {
     const guitar = addGuitar(c);
-    assign(GUITAR, guitar, a.fields, ctx, "Guitar");
+    assign(GUITAR, guitar, fieldsOf(a), ctx, "Guitar");
     if (guitar.featured) onlyFeatured(c, guitar);
     return `Guitar added as "${c.guitars.length - 1}".${missing(GUITAR, guitar)}`;
   }),
   edit_guitar: tool("Change a guitar. Give only what changes.", { guitar: str("Guitar id"), fields: obj(`Fields to change: ${keys(GUITAR)}`) }, ["guitar", "fields"], (c, a, ctx) => {
     const guitar = find(c.guitars, a.guitar, "guitar");
-    assign(GUITAR, guitar, a.fields, ctx, "Guitar");
+    assign(GUITAR, guitar, fieldsOf(a, "guitar"), ctx, "Guitar");
     if (guitar.featured) onlyFeatured(c, guitar);
     return `Guitar updated.${missing(GUITAR, guitar)}`;
   }),
@@ -219,6 +269,8 @@ const TOOLS = {
 };
 const SPECS = Object.entries(TOOLS).map(([name, { description, parameters }]) => ({ type: "function", function: { name, description, parameters } }));
 
+const told = (changes) => changes.map((c) => `${c.label} ${c.what === "changed" ? `is now ${c.after === undefined ? "changed" : `"${c.after}"`}${c.before ? ` (was "${c.before}")` : ""}` : c.what}`);
+
 /** Runs one tool call on a copy, so a call that fails halfway changes nothing. */
 function runTool(state, call, ctx) {
   const copy = structuredClone(state.content);
@@ -228,8 +280,10 @@ function runTool(state, call, ctx) {
     let args;
     try { args = typeof given === "string" ? JSON.parse(given || "{}") : given ?? {}; } catch { throw new ToolError("The arguments were not valid JSON."); }
     const result = TOOLS[name].run(copy, args, ctx);
+    const changes = diffContent(state.content, copy);
     state.content = copy;
-    return result;
+    if (name === "read") return result;
+    return `${result} ${changes.length ? `Now: ${told(changes).join("; ")}` : "Nothing is different: it already was like that."}`;
   } catch (err) {
     if (!(err instanceof ToolError || err instanceof InvalidContent || err instanceof TypeError)) throw err;
     if (err instanceof TypeError) console.warn("assistant tool", err);
@@ -239,16 +293,30 @@ function runTool(state, call, ctx) {
 
 /* ---------- the conversation ---------- */
 
-async function ask(env, messages) {
-  try {
-    const response = await env.AI.run(MODEL, { messages, tools: SPECS, tool_choice: "auto", max_completion_tokens: REPLY_TOKENS, temperature: 0.2 });
-    const message = response?.choices?.[0]?.message;
-    if (!message) throw new Error("no message in the reply");
-    return { message, usage: response.usage };
-  } catch (err) {
-    console.error("assistant", err);
-    throw new Problem("The Assistant could not answer just now, and nothing was changed. Please try again later.", 502);
+async function ask(env, messages, tool_choice = "auto") {
+  let problem;
+  for (const model of MODELS) {
+    let timer;
+    try {
+      const response = await Promise.race([
+        env.AI.run(model, { messages, tools: SPECS, tool_choice, max_completion_tokens: REPLY_TOKENS, temperature: 0.2 }),
+        new Promise((_, fail) => { timer = setTimeout(() => fail(new Error("too slow")), PATIENCE); }),
+      ]);
+      const choice = response?.choices?.[0];
+      if (!choice?.message) throw new Error("no message in the reply");
+      const { message } = choice;
+      const calls = tool_choice === "none" ? [] : message.tool_calls ?? [];
+      const text = String(message.content ?? "").replace(/\*+/g, "").trim(); // stars are only for the site's own text
+      if (!calls.length && !text) throw new Error(`empty reply (${choice.finish_reason})`);
+      return { calls, text, usage: response.usage };
+    } catch (err) {
+      console.error("assistant", model, err);
+      problem = err;
+    } finally {
+      clearTimeout(timer);
+    }
   }
+  throw problem;
 }
 
 function readFiles(files) {
@@ -274,33 +342,74 @@ function photosIn(value, found = new Map()) {
   return found;
 }
 
-/** One message from the person: the model works on a copy, which is saved once at the end. */
+const quoted = (c) => (c.what === "changed" && c.after ? `${c.label} now says “${c.after}”` : `${c.label}: ${c.what}`);
+const CLAIMS = /\b(updated|changed|replaced|added|removed|moved|set|done)\b/i;
+const MODEST = /\?|n['’]t\b|\b(not|already|cannot|only)\b/i;
+
+/**
+ * One message from the person. Checks the request, then returns a function that does the work and
+ * reports through `emit`: { changes, content, version, hasDraft } each time the draft was changed, and
+ * last { reply, … }. All changes for one message are one entry in the history.
+ */
 export async function chat(env, email, version, { messages, files = [] }) {
   if (!Array.isArray(messages) || !messages.length || messages.at(-1)?.role !== "user") throw new Problem("Bad request.");
   const history = messages.map((m) => ({ role: m?.role === "user" ? "user" : "assistant", content: String(m?.content ?? "") }));
   while (history[0].role !== "user") history.shift();
+  const earlier = told(messages.flatMap((m) => (Array.isArray(m?.changes) ? m.changes : [])));
   const draft = await working(env);
   if (draft.version !== version) throw new Problem("This site was changed in another tab or by someone else. Reload to get the latest version.", 409);
-
   const ctx = { files: readFiles(files), photos: photosIn(draft.content) };
-  const state = { content: draft.content };
-  const talk = [{ role: "system", content: prompt(draft.content, ctx.files) }, ...history];
-  const usage = { prompt_tokens: 0, completion_tokens: 0 };
-  let reply = "";
-  for (let round = 0; round < STUCK_AFTER; round++) {
-    const answer = await ask(env, talk);
-    for (const key of Object.keys(usage)) usage[key] += answer.usage?.[key] ?? 0;
-    const calls = answer.message.tool_calls ?? [];
-    if (!calls.length) { reply = String(answer.message.content ?? "").trim(); break; }
-    talk.push({ role: "assistant", content: answer.message.content ?? "", tool_calls: calls });
-    for (const call of calls) talk.push({ role: "tool", tool_call_id: call.id, content: runTool(state, call, ctx) });
-  }
-  console.log("assistant tokens", JSON.stringify(usage));
 
-  const changes = diffContent(draft.content, state.content);
-  if (changes.length) await writeDraft(env, { email, version, content: state.content, kind: "assistant" });
-  return {
-    ...(await working(env)), changes, usage,
-    reply: reply || (changes.length ? "I made these changes in the draft. Check the preview." : "I could not finish that. Try asking for one thing at a time."),
+  return async (emit) => {
+    const state = { content: draft.content };
+    const entry = { from: draft.content };
+    const usage = { prompt_tokens: 0, completion_tokens: 0 };
+    const talk = [{ role: "system", content: prompt(draft.content, ctx.files, earlier) }, ...history];
+    const tried = new Map();
+    let saved = draft.content;
+    let changes = [];
+    let reply = "";
+    let retry = false;
+    let stuck = false;
+    let doubted = false;
+    try {
+      for (let round = 0; round < STUCK_AFTER && !reply; round++) {
+        if (stuck) talk.push({ role: "user", content: "(From the editor: you are repeating yourself. Don't use tools now. Tell the person what you changed, or ask one clear question about what you need to know.)" });
+        const answer = await ask(env, talk, stuck ? "none" : "auto");
+        for (const key of Object.keys(usage)) usage[key] += answer.usage?.[key] ?? 0;
+        if (!answer.calls.length) {
+          if (!changes.length && !doubted && !stuck && CLAIMS.test(answer.text) && !MODEST.test(answer.text)) {
+            doubted = true;
+            talk.push({ role: "assistant", content: answer.text }, { role: "user", content: "(From the editor: nothing was changed yet. Use a tool to do it, or ask a question if you can't.)" });
+            continue;
+          }
+          reply = answer.text;
+          break;
+        }
+        talk.push({ role: "assistant", content: answer.text, tool_calls: answer.calls });
+        for (const call of answer.calls) {
+          const key = JSON.stringify(call.function);
+          tried.set(key, (tried.get(key) ?? 0) + 1);
+          if (tried.get(key) > 2) stuck = true;
+          const result = runTool(state, call, ctx);
+          if (result.startsWith("Error")) console.warn("assistant tool", call.function?.name, result);
+          talk.push({ role: "tool", tool_call_id: call.id, content: result });
+        }
+        if (state.content !== saved && diffContent(saved, state.content).length) {
+          version = await writeDraft(env, { email, version, content: state.content, kind: "assistant", entry });
+          saved = state.content;
+          changes = diffContent(draft.content, saved);
+          await emit({ version, hasDraft: true, content: saved, changes });
+        }
+      }
+    } catch (err) {
+      if (err instanceof Problem) throw err;
+      retry = !stuck;
+    }
+    console.log("assistant", JSON.stringify({ ...usage, changes: changes.length, stuck, retry }));
+    if (!reply && changes.length) reply = `${changes.slice(0, 5).map(quoted).join(". ")}.${retry ? " Then the AI service stopped answering. Is there anything still missing?" : ""}`;
+    else if (!reply && retry) reply = "Cloudflare’s AI service is not answering right now, so nothing has changed. Shall I try again?";
+    else if (!reply) reply = "Nothing has changed yet, because I’m not sure which part you mean. Which words on the site should change, and what should they say?";
+    await emit({ version, hasDraft: draft.hasDraft || changes.length > 0, content: saved, changes, usage, reply, retry: retry && !changes.length });
   };
 }

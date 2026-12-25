@@ -27,10 +27,11 @@ blocked by the page's CSP.
 `edits`, with who, when and what changed. Typing in one field, with pauses under five minutes, is
 kept as one edit. Nothing is ever deleted: restoring or republishing adds a new entry on top.
 
-**Assistant:** runs on Workers AI (the `AI` binding, no API key), model `@cf/google/gemma-4-26b-a4b-it`.
-It only has tools for the content of the site and only changes the draft. The app
-sets no usage limits; Cloudflare bills usage above 10,000 free neurons a day (reset at 00:00 UTC) on
-Workers Paid, and refuses it on Workers Free. A short request uses about 60 to 130.
+**Assistant:** runs on Workers AI (the `AI` binding, no API key) with DeepSeek V4.1 Flash, or GLM-5.3 when
+that fails (`MODELS` in `src/assistant.js`). It gets all wording of the site with every message, only has
+tools for the content of the site, and only changes the draft: each step is saved and shown in the preview
+while it works, as one entry in the history. The app sets no usage limits. Workers AI gives 10,000 neurons a
+day for free (reset at 00:00 UTC), then bills $0.011 per 1,000 on Workers Paid; a change uses about 400.
 
 **Who can sign in:** the Worker secret `ADMIN_EMAILS`, a comma-separated list. It is a secret
 because this repo is public. Setting it replaces the whole list and takes effect right away:

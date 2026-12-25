@@ -19,6 +19,37 @@ export async function api(method, path, body, type) {
   return data;
 }
 
+/** Posts and hands over each line of the answer as it arrives. Returns the last one. */
+export async function stream(path, body, onEvent) {
+  let response;
+  const lost = () => new Error("The connection was lost. Check your internet connection, then try again.");
+  try {
+    response = await fetch("/admin/api/" + path, { method: "POST", headers: { "X-Dcruz-Admin": "1", "Content-Type": "application/json" }, body });
+  } catch {
+    throw lost();
+  }
+  if (!response.ok) {
+    const { error } = await response.json().catch(() => ({}));
+    throw Object.assign(new Error(error || "The site did not answer. Please try again."), { status: response.status });
+  }
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let text = "", last = null;
+  for (;;) {
+    const { done, value } = await reader.read().catch(() => { throw lost(); });
+    if (done) break;
+    text += value;
+    const lines = text.split("\n");
+    text = lines.pop();
+    for (const line of lines) {
+      last = JSON.parse(line);
+      if (last.error) throw new Error(last.error);
+      onEvent(last);
+    }
+  }
+  if (!last?.reply) throw lost();
+  return last;
+}
+
 export function say(target, message, isError) {
   const node = typeof target === "string" ? $(target) : target;
   node.textContent = message;

@@ -1,4 +1,4 @@
-// Asks the real model, so it uses the account's Workers AI allowance (about 15 messages).
+// Asks the real model, so it uses the account's Workers AI allowance (about 12 messages).
 // Not part of the normal tests. Local throwaway database only. Run: REAL_AI=1 node --test tests/assistant-live.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -20,6 +20,11 @@ test("a dropped picture becomes the logo", async () => {
   const { data: photo } = await call("POST", "photos?w=337&h=966", readFileSync("assets/guitar-red.webp"));
   const { content } = await ask("set this as the logo\n(Dropped with this message: file1)", [{ name: "logo.webp", photo }]);
   assert.deepEqual(content.theme.logo, photo);
+});
+test("what Amir typed when it failed", async () => {
+  const { content, reply } = await ask("instead of ready to play. lets do , ready to JAM");
+  assert.equal(content.pages[0].sections[0].title, "Custom electrics, *ready to JAM*.");
+  assert.match(reply, /ready to JAM/);
 });
 test("ordinary requests change the right thing and nothing else", async () => {
   assert.equal((await ask("Change our phone number to 613-555-0142")).content.contact.phone, "613-555-0142");
