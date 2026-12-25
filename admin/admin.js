@@ -597,8 +597,8 @@ async function finish(action) {
   }
 }
 
-$("editor").addEventListener("submit", (event) => {
-  event.preventDefault();
+$("editor").addEventListener("submit", (event) => event.preventDefault()); // Enter must not publish
+$("publish").addEventListener("click", () => {
   finish(async () => {
     if ($("publish").disabled && !hasDraft && !dirty) return;
     for (const g of content.guitars) {

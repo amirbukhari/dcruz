@@ -543,21 +543,28 @@
 
     // "Enquire" links carry the model they came from — prefill the message.
     const PREFILL = /^Hi — I’m interested in the .+\.\s*$/;
+    const prefill = (model) => {
+      msgField.value = "Hi — I’m interested in the " + model + ". ";
+      msgField.dispatchEvent(new Event("input"));
+    };
     $$("[data-model]").forEach((link) => {
       link.addEventListener("click", () => {
-        if (!msgField || !link.dataset.model) return;
+        if (!link.dataset.model) return;
+        if (!msgField) {
+          // The form is on another page: take the model along in the address.
+          const target = new URL(link.href);
+          target.searchParams.set("guitar", link.dataset.model);
+          link.href = target.href;
+          return;
+        }
         const value = msgField.value.trim();
         // Fill when empty, or replace an untouched prefill from another model
-        if (!value || PREFILL.test(msgField.value)) {
-          msgField.value = "Hi — I’m interested in the " + link.dataset.model + ". ";
-          msgField.dispatchEvent(new Event("input"));
-        }
+        if (!value || PREFILL.test(msgField.value)) prefill(link.dataset.model);
         // Land ready to type on pointer/desktop — but not on touch, where
         // auto-focus yanks up the keyboard and hides the context above it.
         if (hoverCapable) msgField.focus({ preventScroll: true });
       });
     });
-
     if (!form) return;
     const fields = [
       { el: $("#ef-name"), err: $("#ef-name-err") },
@@ -613,6 +620,14 @@
           announcer.textContent = "";
         }
       });
+    }
+
+    const arrival = new URL(window.location.href);
+    const wanted = arrival.searchParams.get("guitar");
+    if (msgField && wanted) {
+      if (!msgField.value.trim()) prefill(wanted.slice(0, 160));
+      arrival.searchParams.delete("guitar");
+      history.replaceState(history.state, "", arrival);
     }
 
     // Auto-grow fallback for browsers without CSS field-sizing: content —
