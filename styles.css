@@ -1432,7 +1432,7 @@ h1.page-title { font-size: clamp(2rem, 3.9vw, 3rem); letter-spacing: -0.02em; }
 .to-top svg { width: 18px; height: 18px; }
 
 /* Without JS these controls are inert — hide them rather than show dead UI.
-   The form's submit needs JS for the mailto handoff; the direct email link
+   The form is sent by JS; the direct email link
    in .form-alt remains as the no-JS path. */
 html:not(.js) .to-top,
 html:not(.js) .finish-picker,
@@ -1649,6 +1649,8 @@ html:not(.js) .enquire-form .btn-block { display: none; }
   box-shadow: var(--shadow-card);
 }
 .field { display: flex; flex-direction: column; gap: 0.4rem; }
+/* a trap for spam bots, which fill in everything; out of sight and out of the tab order */
+.field-extra { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 .field label {
   font-size: 0.8125rem; letter-spacing: var(--track-2); text-transform: uppercase;
   color: var(--text-muted);

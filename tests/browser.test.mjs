@@ -100,7 +100,7 @@ test("the editor opens on the Assistant, the guide shows once, and the navigatio
   assert.equal(await area(), "assistant");
   await shot("1-landing");
   assert.deepEqual(await run(`[...document.querySelectorAll("#areas button span")].map((s) => s.textContent)`),
-    ["Assistant", "Pages & Sections", "Brand", "Guitars", "Contact", "SEO", "History", "Help"]);
+    ["Assistant", "Enquiries", "Pages & Sections", "Brand", "Guitars", "Contact", "SEO", "History", "Help"]);
   for (const name of ["brand", "guitars", "contact", "seo", "history", "assistant", "help", "pages"]) {
     await run(`document.querySelector('#areas [data-area="${name}"]').click()`);
     assert.ok(await run(`document.getElementById("fields").childElementCount > 0`), name);
@@ -245,6 +245,44 @@ test("publish, then preview, compare, restore and republish from the History scr
   assert.equal(await run(`document.querySelectorAll('[data-kind="published"] details').length`), 3);
 });
 
+test("the contact form sends without leaving the page, and the message is under Enquiries", async () => {
+  await call("Page.navigate", { url: BASE + "/#enquire" });
+  await until(`location.pathname === "/" && document.readyState === "complete" && document.getElementById("formNote")?.getAttribute("role") === "status"`);
+  await run(`window.same = true`);
+  const fill = (values) => run(`for (const [id, value] of Object.entries(${JSON.stringify(values)})) { const n = document.getElementById(id); n.value = value; n.dispatchEvent(new Event("input", { bubbles: true })); }`);
+  const note = () => run(`document.getElementById("formNote").textContent`);
+  const send = () => run(`document.getElementById("efSubmit").click()`);
+  await send();
+  assert.match(await note(), /please check: Name, Email/);
+  await fill({ "ef-name": "Ann Lee", "ef-email": "ann@example.com", "ef-msg": "A surf-green S-style, please." });
+  // offline: nothing typed is lost
+  await run(`window.realFetch = fetch; window.fetch = () => Promise.reject(new TypeError("offline"))`);
+  await send();
+  await until(`document.getElementById("formNote").classList.contains("error")`);
+  assert.match(await note(), /not sent.*hello@dcruzguitars\.com/);
+  assert.equal(await run(`document.getElementById("ef-msg").value`), "A surf-green S-style, please.");
+  await run(`document.getElementById("enquireForm").scrollIntoView({ block: "center", behavior: "instant" })`);
+  await new Promise((done) => setTimeout(done, 900)); // the reveal animation
+  await shot("9-form-error");
+  await run(`window.fetch = window.realFetch`);
+  await send();
+  await until(`document.getElementById("formNote").classList.contains("success")`);
+  assert.match(await note(), /^Thank you, Ann Lee\. .*ann@example\.com/);
+  assert.equal(await run(`window.same && document.getElementById("ef-msg").value === "" && document.getElementById("efSubmit").disabled`), true, "no reload");
+  assert.ok(await run(`document.getElementById("ef-website").getBoundingClientRect().right < 0 && document.documentElement.scrollWidth <= innerWidth`), "the trap is out of sight");
+  await shot("9-form-sent");
+
+  await call("Page.navigate", { url: BASE + "/admin" });
+  await until(`${FRAME}?.querySelector(".brand-logo") && document.querySelector('[data-area="enquiries"] small')?.textContent === "1 new"`);
+  await run(`document.querySelector('[data-area="enquiries"]').click()`);
+  await until(`document.querySelector("[data-enquiry] .badge.quiet")?.textContent === "Emailed"`);
+  await run(`document.querySelector("[data-enquiry] summary").click()`);
+  await until(`document.querySelector('[data-area="enquiries"] small').textContent === "Messages from visitors"`);
+  assert.equal(await run(`document.querySelector(".enquiry-text").textContent`), "A surf-green S-style, please.");
+  assert.equal(await run(`document.querySelector("[data-enquiry] a").getAttribute("href").split("?")[0]`), "mailto:ann%40example.com");
+  await shot("10-enquiries");
+});
+
 const PHONES = [[375, 812], [414, 896]];
 const size = (width, height, screenHeight = height) => call("Emulation.setDeviceMetricsOverride", { width, height, screenWidth: width, screenHeight, deviceScaleFactor: 2, mobile: true });
 const tap = (selector) => run(`(() => { const n = document.querySelector(${JSON.stringify(selector)}); if (!n.checkVisibility()) throw new Error("not visible: " + ${JSON.stringify(selector)}); n.click(); })()`);
@@ -293,10 +331,11 @@ for (const [width, height] of PHONES) {
     assert.equal(await run(`document.body.classList.contains("menu-open")`), false);
 
     let step = 5;
-    for (const name of ["pages", "brand", "guitars", "contact", "seo", "history", "help"]) {
+    for (const name of ["pages", "brand", "guitars", "contact", "seo", "history", "help", "enquiries"]) {
       await tap("#menuToggle");
       await tap(`#areas [data-area="${name}"]`);
       if (name === "history") await until(`document.querySelector('[data-kind="edits"] details') && true`);
+      if (name === "enquiries") await until(`document.querySelector("[data-enquiry]") && true`);
       await look(`${String(step++).padStart(2, "0")}-${name}`);
       if (name === "history") {
         await run(`document.querySelector('[data-kind="published"] details:last-child summary').click()`);
@@ -313,7 +352,7 @@ for (const [width, height] of PHONES) {
           await new Promise((done) => setTimeout(done, 100));
         }
       }
-      if (["pages", "guitars", "history", "seo"].includes(name)) {
+      if (["pages", "guitars", "history", "seo", "enquiries"].includes(name)) {
         await run(`document.querySelector("#fields details[open]").scrollIntoView({ block: "start", behavior: "instant" })`);
         await look(`${String(step++).padStart(2, "0")}-${name}-open`);
       }

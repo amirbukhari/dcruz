@@ -24,6 +24,9 @@
   ],
   // Workers AI, for the Assistant in /admin. No API key: it is billed to this Cloudflare account.
   "ai": { "binding": "AI" },
+  // Emails the contact form's messages. Free, because it only goes to an address verified in Email Routing:
+  // the Worker secret ENQUIRY_EMAIL (a secret because this repo is public). See README.
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["website@dcruzguitars.com"] }],
   "routes": [
     { "pattern": "dcruzguitars.com", "custom_domain": true },
     { "pattern": "www.dcruzguitars.com", "custom_domain": true }

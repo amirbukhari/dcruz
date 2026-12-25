@@ -160,7 +160,7 @@ export const FOOTER = [
   t("base", "Bottom line"),
 ];
 export const CONTACT = [
-  t("email", "Email", { max: 200, required: true, hint: "Enquiries from the form go to this address." }),
+  t("email", "Email", { max: 200, required: true, hint: "Shown on the website. Messages from the contact form are under Enquiries, and are emailed too." }),
   t("phone", "Phone", { max: 40, hint: "Optional." }),
   t("location", "Location", { max: 120 }),
   t("services", "Services line", { max: 200 }),

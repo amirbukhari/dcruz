@@ -95,6 +95,11 @@ input[type="file"] { padding: 0.45rem; }
 .entry-meta, .entry-note { display: block; color: var(--muted); font-size: 0.875rem; font-weight: 400; }
 .entry-note { color: var(--text); }
 .entry[open] { border-color: var(--accent); }
+a.button { display: inline-flex; align-items: center; min-height: 44px; padding: 0.5rem 1rem; border: 1px solid var(--border); border-radius: 8px; color: inherit; text-decoration: none; }
+a.button:hover { border-color: var(--accent); }
+.enquiry-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.badge.quiet { border-color: var(--border); color: var(--muted); }
+.badge.warn { border-color: var(--accent); color: var(--accent); }
 .badge { padding: 0.1rem 0.55rem; border: 1px solid var(--success); border-radius: 99px; color: var(--success); font-size: 0.8125rem; }
 .changes { margin: 0.5rem 0 0; padding-left: 1.1rem; font-size: 0.9375rem; overflow-wrap: anywhere; }
 .changes li { margin-top: 0.35rem; }

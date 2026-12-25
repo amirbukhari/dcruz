@@ -29,6 +29,7 @@ function entries(content) {
   fields(SITE, content.site, "Menu", { area: "pages", items: [content.site] });
   fields(FOOTER, content.footer, "Footer", { area: "pages", items: [content.footer] });
   add("History", "Old versions and edits", "undo restore previous backup version builds changes revert", { area: "history" });
+  add("Enquiries", "Messages from the contact form", "inbox customers leads mail email contact messages", { area: "enquiries" });
   add("Start over", "History", "reset default original undo", { area: "history", key: "reset" });
   add("Assistant", "Ask for a change in your own words", "ai chat bot help drop file", { area: "assistant" });
   add("Help", "What is where", "guide how to instructions", { area: "help" });

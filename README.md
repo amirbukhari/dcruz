@@ -12,6 +12,7 @@ Sign in with Google at https://dcruzguitars.com/admin. Everything is edited ther
 - **Pages & Sections**: add, hide or delete pages; add, reorder, hide or remove their sections (hero,
   text, photos, guitars, testimonials, contact form, custom HTML and more); the menu and footer
 - **Brand**: logo, colours, fonts
+- **Enquiries**: every message from the contact form
 - **Guitars**, **Contact** (details and social links), **SEO** (titles and descriptions per page)
 - **History**: every edit and every published version; preview, compare, restore, republish, or
   start over from the original site
@@ -38,6 +39,12 @@ while it works, as one entry in the history. The app sets no usage limits: all c
 the AI Gateway `dcruzguitars-assistant`, whose policy caps spending at US$100 a month (reset on the 1st, UTC). Workers AI gives 10,000 neurons a
 day for free (reset at 00:00 UTC), then bills $0.011 per 1,000 on Workers Paid; a change uses about 400.
 
+**Contact form:** posts to `/api/enquiry` (`src/enquiries.js`). Each message is stored in D1 first, then emailed
+through the `EMAIL` binding with the visitor as reply-to. One that could not be emailed stays under Enquiries, with
+a button to try again. At most five messages per visitor in 15 minutes; one that fills in the hidden field is kept
+but not emailed. The mail goes to the Worker secret `ENQUIRY_EMAIL` (`npx wrangler secret put ENQUIRY_EMAIL`), which
+has to be a verified destination address in Email Routing. Sending to those is free.
+
 **Who can sign in:** the Worker secret `ADMIN_EMAILS`, a comma-separated list. It is a secret
 because this repo is public. Setting it replaces the whole list and takes effect right away:
 
@@ -55,6 +62,7 @@ npx wrangler d1 migrations apply dcruzguitars --local   # once: local database w
 npx wrangler dev                                        # http://localhost:8787
 node --test tests/admin.test.mjs                        # tests, each with its own throwaway database:
 node --test tests/history.test.mjs                      #   history and the Assistant (stand-in model)
+node --test tests/enquiries.test.mjs                    #   the contact form (nothing is really emailed)
 node --test tests/browser.test.mjs                      #   the editor in headless Chrome
 REAL_AI=1 node --test tests/assistant-live.mjs          # optional: the real model, uses the daily allowance
 npx wrangler d1 migrations apply dcruzguitars --remote  # before deploying, if there is a new migration
@@ -72,7 +80,7 @@ Pushing to GitHub does not deploy anything.
 | `index.html` | The original page. The Worker uses its head, header, footer and quick view as the frame for every page |
 | `styles.css` | Design system tokens + all styling (responsive, dark, reduced-motion aware) |
 | `script.js` | Sticky header, mobile nav, scroll-reveal, finish switcher, catalogue filter, quick-view lightbox, enquiry form |
-| `src/` | The Worker: page rendering, admin API, drafts and versions, the Assistant, Google sign-in |
+| `src/` | The Worker: page rendering, contact form, admin API, drafts and versions, the Assistant, Google sign-in |
 | `src/default.json` | The default site: shown until something is published, and what Reset returns to |
 | `admin/` | The editor at `/admin` |
 | `admin/schema.js` | Every section type and field, used by both the editor and the Worker. Add new ones here, plus a renderer in `src/render.js` |

@@ -9,7 +9,7 @@
 //   initMarquee       build-strip ticker
 //   initFilter        catalogue filter (registers an anchor-jump hook)
 //   initFinishPicker  hero guitar switcher
-//   initForm          enquiry form validation + mailto handoff
+//   initForm          enquiry form validation + sending
 //   initLightbox      quick-view dialog
 
 (function () {
@@ -524,11 +524,9 @@
   /* ---------- enquiry form ---------- */
 
   function initForm() {
-    // Single source: the visible "prefer your own mail app" link.
-    // TODO: hello@dcruzguitars.com is a placeholder — set the real inbox in
-    // the form-alt link, the footer link, and the JSON-LD block.
+    // The address shown under the form, for when sending fails.
     const altLink = $(".form-alt a[href^='mailto:']");
-    const ENQUIRY_EMAIL = altLink ? altLink.href.replace(/^mailto:/, "").split("?")[0] : "hello@dcruzguitars.com";
+    const ENQUIRY_EMAIL = altLink ? altLink.textContent.trim() : "hello@dcruzguitars.com";
     const form = $("#enquireForm");
     const note = $("#formNote");
     const msgField = $("#ef-msg");
@@ -571,6 +569,7 @@
       { el: $("#ef-email"), err: $("#ef-email-err") },
       { el: msgField, err: $("#ef-msg-err") },
     ];
+    let sending = false;
     const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     const validateField = (f) => {
       // Validate the trimmed value — the browser's email validity checks the
@@ -589,7 +588,7 @@
           note.classList.remove("error", "success");
           note.textContent = HELPER_TEXT;
         }
-        if (submitBtn && submitBtn.disabled) {
+        if (submitBtn && submitBtn.disabled && !sending) {
           submitBtn.disabled = false;
           submitBtn.textContent = SUBMIT_LABEL;
         }
@@ -641,8 +640,19 @@
       requestAnimationFrame(grow);
     }
 
-    form.addEventListener("submit", (e) => {
+    const tell = (text, state) => {
+      if (!note) return;
+      note.textContent = text;
+      note.classList.toggle("error", state === "error");
+      note.classList.toggle("success", state === "success");
+      // Disabling the button drops focus to <body>; move it to the status note
+      // so keyboard/SR users land on the outcome instead of the top of the page.
+      if (state) { note.setAttribute("tabindex", "-1"); note.focus({ preventScroll: true }); }
+    };
+
+    form.addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (sending) return;
       const results = fields.map(validateField);
       const failed = fields.filter((f, i) => !results[i]);
       if (failed.length) {
@@ -662,25 +672,34 @@
       const name = fields[0].el.value.trim();
       const email = fields[1].el.value.trim();
       const msg = fields[2].el.value.trim();
-      const modelMatch = msg.match(/^Hi — I’m interested in the (.+?)\./);
-      const subject = encodeURIComponent(
-        modelMatch ? `Build enquiry — ${modelMatch[1]} — ${name}` : `Build enquiry — ${name}`
-      );
-      const body = encodeURIComponent(`${msg}\n\n— ${name}\n${email}`);
-      window.location.href = `mailto:${ENQUIRY_EMAIL}?subject=${subject}&body=${body}`;
-      if (note) {
-        note.textContent = "Opening your email app… if nothing happens, write to " + ENQUIRY_EMAIL + " directly.";
-        note.classList.add("success");
-        note.classList.remove("error");
+      const website = $("#ef-website");
+      sending = true;
+      if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Sending…"; }
+      tell("Sending your message…");
+      let problem = "";
+      try {
+        const response = await fetch("/api/enquiry", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, email, message: msg, website: website ? website.value : "" }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) problem = data.error || "Something went wrong on our side, and your message was not sent.";
+      } catch {
+        problem = "Your message was not sent. Check your internet connection.";
       }
-      // Guard against double drafts; editing any field re-enables
-      if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.textContent = "Draft opened — edit to send again";
+      sending = false;
+      if (problem) {
+        // What they wrote stays in the form.
+        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = SUBMIT_LABEL; }
+        tell(problem + " You can try again, or write to " + ENQUIRY_EMAIL + ".", "error");
+        return;
       }
-      // Disabling the button drops focus to <body>; move it to the status note
-      // so keyboard/SR users land on the outcome instead of the top of the page.
-      if (note) { note.setAttribute("tabindex", "-1"); note.focus({ preventScroll: true }); }
+      form.reset();
+      if (msgCount) msgCount.hidden = true;
+      if (msgField) msgField.style.height = "";
+      if (submitBtn) submitBtn.textContent = "Message sent"; // typing again re-enables it
+      tell("Thank you, " + name + ". Your message is sent, and the reply will come to " + email + ".", "success");
     });
   }
 

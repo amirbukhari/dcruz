@@ -7,6 +7,7 @@ import {
 } from "./edit.js";
 import { assistantPanel } from "./assistant.js";
 import { historyPanel } from "./history.js";
+import { enquiriesPanel } from "./enquiries.js";
 import { locate } from "./locate.js";
 import { blank, CONTACT, FOOTER, GUITAR, PAGE, SECTIONS, SITE, THEME } from "./schema.js";
 import { search } from "./search.js";
@@ -24,6 +25,7 @@ let timer = 0;
 let uploads = 0;
 let busy = false; // publishing, discarding, restoring, or the Assistant is working
 let chatting = false; // busy because the Assistant is working
+let unseen = 0; // enquiries nobody has opened yet
 let viewing = null; // the older version in the preview, as { name, title, live }, or null for the draft
 
 function buttons() {
@@ -667,10 +669,11 @@ function showChange(path) {
 
 const HELP = {
   assistant: "The quickest way to change something. Tell it what you want, such as “set this as the logo”, and add pictures. It only changes the draft.",
+  enquiries: "Every message from the contact form. They are emailed too, and always kept here.",
   pages: "The words, photos and order of everything on each page, plus the menu at the top and the footer at the bottom. You can add, hide and delete pages and sections here.",
   brand: "The logo, the colours and the fonts, for the whole site at once.",
   guitars: "Every guitar with its photo, price and details. Tick “Hide from the website” when one is sold.",
-  contact: "Your email, phone, location and social links. Enquiries from the contact form go to the email here.",
+  contact: "The email, phone, location and social links shown on the website.",
   seo: "The title and short text people see in Google and when they share a link.",
   history: "Every edit and every published version. Look at an old one, compare it, bring it back, or start over from the original site.",
 };
@@ -690,6 +693,11 @@ const helpPanel = () => [
 
 const AREAS = {
   assistant: { label: "Assistant", detail: "Ask for a change", panel: () => assistant.nodes },
+  enquiries: {
+    label: "Enquiries",
+    get detail() { return unseen ? `${unseen} new` : "Messages from visitors"; },
+    panel: () => enquiriesPanel({ unseen: (count) => { unseen = count; showUnseen(); } }),
+  },
   pages: { label: "Pages & Sections", panel: pagesPanel },
   brand: { label: "Brand", detail: "Logo, colours, fonts", panel: brandPanel },
   guitars: { label: "Guitars", panel: guitarsPanel },
@@ -699,6 +707,7 @@ const AREAS = {
   help: { label: "Help", panel: helpPanel },
 };
 
+const showUnseen = () => { document.querySelector('#areas [data-area="enquiries"] small').textContent = AREAS.enquiries.detail; };
 function draw() {
   $("areas").replaceChildren(...Object.entries(AREAS).map(([name, { label, detail }]) => {
     const node = button("", () => { goTo({ area: name }); });
@@ -919,6 +928,8 @@ async function start() {
   $("workspace").hidden = !state.email;
   if (state.email) {
     $("who").textContent = state.email;
+    unseen = state.unseen;
+    if (content) showUnseen();
     if (!content) {
       ({ content, version, hasDraft, defaults } = state);
       viewing = null;

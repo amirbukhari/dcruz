@@ -1,6 +1,7 @@
 // dcruzguitars.com — public page rendered from stored content, plus the /admin editor.
 import DEFAULTS from "./default.json";
 import { chat } from "./assistant.js";
+import { countNew, listEnquiries, markSeen, receiveEnquiry, resendEnquiry } from "./enquiries.js";
 import { draftForPreview, isLink } from "./content.js";
 import { renderNotFound, renderPage, renderPreview, renderPreviewTheme, renderRobots, renderSitemap, renderTheme } from "./render.js";
 import {
@@ -45,6 +46,7 @@ export default {
     const path = url.pathname;
     try {
       if (path === "/admin" || path.startsWith("/admin/")) return await admin(request, env, url);
+      if (path === "/api/enquiry") return await receiveEnquiry(request, env, ctx);
       if (request.method !== "GET" && request.method !== "HEAD") {
         return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
       }
@@ -167,7 +169,7 @@ async function admin(request, env, url) {
 
   const email = await currentAdmin(request, env);
   if (route === "GET state") {
-    if (email) return json({ email, defaults: DEFAULTS, ...(await working(env)) });
+    if (email) return json({ email, defaults: DEFAULTS, unseen: await countNew(env), ...(await working(env)) });
     if (!isConfigured(env)) return json({ configured: false });
     const nonce = crypto.randomUUID();
     return json({ configured: true, clientId: env.GOOGLE_CLIENT_ID.trim(), nonce }, 200, {
@@ -197,11 +199,12 @@ function stream(work) {
   return new Response(readable, { headers: { ...BASE_HEADERS, "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store, no-transform" } });
 }
 
-/** Everything that reads or changes the draft, the published versions and the history. */
+/** Everything that reads or changes the draft, the published versions, the history and the enquiries. */
 async function content(route, request, env, url, email) {
   if (route === "GET history") return listHistory(env, url.searchParams.get("kind"), Number(url.searchParams.get("before")));
   if (route === "GET compare") return compareWithLive(env, url.searchParams.get("version") || "");
-  if (!["PUT draft", "POST publish", "POST discard", "POST restore", "POST assistant"].includes(route)) throw new Problem("Not found.", 404);
+  if (route === "GET enquiries") return listEnquiries(env, Number(url.searchParams.get("before")));
+  if (!["PUT draft", "POST publish", "POST discard", "POST restore", "POST assistant", "POST enquiries/seen", "POST enquiries/send"].includes(route)) throw new Problem("Not found.", 404);
 
   const text = await request.text();
   if (text.length > MAX_CONTENT_BYTES) throw new Problem("That is too much text to save.", 413);
@@ -215,6 +218,8 @@ async function content(route, request, env, url, email) {
     case "POST publish": await publishVersion(env, email, version, { name, note: body.note }); break;
     case "POST discard": await discardDraft(env, email, version); break;
     case "POST restore": await restoreVersion(env, email, version, String(name)); break;
+    case "POST enquiries/seen": return markSeen(env, body.id);
+    case "POST enquiries/send": return resendEnquiry(env, body.id);
     case "POST assistant": return chat(env, email, version, body);
   }
   return working(env);

@@ -111,18 +111,18 @@ export async function currentAdmin(request, env) {
   }
 }
 
-/* ---------- login rate limit ---------- */
+/* ---------- rate limit, for signing in and for the contact form ---------- */
 
-export async function allowAttempt(db, ip) {
+export async function allowAttempt(db, ip, kind = "", limit = ATTEMPTS) {
   // An IPv6 customer controls a whole /64, so count that rather than single addresses.
-  const who = ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip;
+  const who = kind + (ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip);
   const window = Math.floor(now() / WINDOW_SECONDS);
   await db.prepare("DELETE FROM login_attempts WHERE window < ?").bind(window).run();
   const count = await db.prepare(
     `INSERT INTO login_attempts (ip, window, count) VALUES (?, ?, 1)
      ON CONFLICT (ip) DO UPDATE SET count = count + 1 RETURNING count`,
   ).bind(who, window).first("count");
-  return count <= ATTEMPTS;
+  return count <= limit;
 }
 
 export async function clearAttempts(db, ip) {

@@ -271,9 +271,13 @@ const RENDER = {
           <p class="field-error" id="ef-msg-err" hidden>Tell us a little about what you&rsquo;re after.</p>
           <p class="char-count" id="msgCount" hidden></p>
         </div>
+        <div class="field-extra" aria-hidden="true">
+          <label for="ef-website">Leave this empty</label>
+          <input id="ef-website" name="website" type="text" tabindex="-1" autocomplete="off">
+        </div>
         <button type="submit" class="btn btn-primary btn-block" id="efSubmit">Send enquiry</button>
-        <p class="form-note" id="formNote">No obligation. Sending opens a draft in your own email app — nothing is stored on this site.</p>
-        <p class="form-alt">Prefer your own mail app? <a href="mailto:${esc(ctx.email)}?subject=Build%20enquiry">${esc(ctx.email)}</a></p>
+        <p class="form-note" id="formNote">No obligation. Your message comes straight to us, and we keep a copy so it can’t get lost.</p>
+        <p class="form-alt">Rather write yourself? <a href="mailto:${esc(ctx.email)}?subject=Build%20enquiry">${esc(ctx.email)}</a></p>
       </form>
       ${ctx.anchors.has("guitars") ? `<p class="enquire-back reveal"><a href="#guitars" class="text-link"><svg class="icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 16V4m0 0 5 5m-5-5-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Back to the catalogue</a></p>` : ""}
     </div>

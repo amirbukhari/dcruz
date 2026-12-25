@@ -57,6 +57,7 @@ await startServer({
   ...(process.env.REAL_AI ? { REAL_AI: "1" } : {}),
   GOOGLE_CLIENT_ID: CLIENT_ID,
   ADMIN_EMAILS: `someone@example.com, ${ADMIN}`,
+  ENQUIRY_EMAIL: "builder@example.com",
   TEST_JWKS: JSON.stringify({ keys: [{ ...jwk, kid: "k1" }] }),
 });
 after(async () => {

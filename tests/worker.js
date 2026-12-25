@@ -51,9 +51,25 @@ const AI = {
   },
 };
 
+/** Keeps what was sent, after passing it to wrangler's own local stand-in, which checks the message. */
+const sent = [];
+const mailer = (env) => ({
+  async send(message) {
+    if (message.text.startsWith("mail is down") && !sent.some((m) => m.failed)) {
+      sent.push({ failed: true });
+      throw Object.assign(new Error("destination address is not a verified address"), { code: "E_RECIPIENT_NOT_ALLOWED" });
+    }
+    const result = await env.EMAIL.send(message);
+    sent.push(message);
+    return result;
+  },
+});
+
 export default {
   fetch(request, env, ctx) {
     jwks = env.TEST_JWKS;
+    if (new URL(request.url).pathname === "/__sent") return Response.json(sent);
+    env = { ...env, EMAIL: mailer(env) };
     return worker.fetch(request, env.REAL_AI ? env : { ...env, AI }, ctx);
   },
 };
