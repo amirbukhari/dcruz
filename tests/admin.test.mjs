@@ -26,7 +26,7 @@ test("the default layout is exactly the original page", async () => {
   assert.deepEqual(outline(html.replace(jsonLd, "").replace('<link rel="stylesheet" href="/theme.css?v=0">', "")), outline(original.replace(jsonLd, "")));
   const data = (source) => {
     const parsed = JSON.parse(jsonLd.exec(source)[1]);
-    for (const offer of parsed.makesOffer) delete offer.itemOffered.name;
+    for (const { itemOffered } of parsed.makesOffer) { delete itemOffered.name; delete itemOffered.description; }
     return parsed;
   };
   assert.deepEqual(data(html), data(original));
@@ -257,6 +257,8 @@ test("sections, pages, menu, theme and SEO can be changed, and reset to the defa
   const css = await (await get("/theme.css")).text();
   for (const text of ["--bg: #ffffff", "--accent: #336699", "--font-display: Georgia", "color-scheme: light"]) assert.ok(css.includes(text), text);
   assert.ok((await (await get("/sitemap.xml")).text()).includes("https://dcruzguitars.com/repairs"));
+  const business = businessOf(repairs);
+  assert.deepEqual([business["@id"], business.makesOffer, business.founder], ["https://dcruzguitars.com/#business", undefined, undefined], "only what this page shows");
   assert.match(await (await get("/nope")).text(), /theme\.css\?v=/);
 
   await refuse((c) => { c.pages[1].slug = "admin"; }, /reserved/);
@@ -272,6 +274,7 @@ test("sections, pages, menu, theme and SEO can be changed, and reset to the defa
   sparse.guitars = [];
   await publish(sparse);
   assert.equal((await get("/repairs")).status, 404);
+  assert.ok(!(await (await get("/sitemap.xml")).text()).includes("/repairs"), "hidden pages are not in the sitemap");
   assert.ok((await page()).includes("The catalogue."));
   await publish(state.defaults);
   const original = readFileSync("dist/index.html", "utf8");
@@ -291,4 +294,22 @@ test("every sign-in is refused until both settings exist", async () => {
   const c = client();
   assert.deepEqual((await c.call("GET", "state")).data, { configured: false });
   assert.equal((await c.call("POST", "login", JSON.stringify({ credential: await idToken({}) }))).status, 503);
+});
+
+const businessOf = (html) => JSON.parse(/ld\+json">(.*?)<\/script>/s.exec(html)[1]);
+
+test("search engines and AI crawlers may read everything, and are told only what visitors see", async () => {
+  const response = await get("/robots.txt");
+  const robots = await response.text();
+  assert.match(response.headers.get("Content-Type"), /^text\/plain/);
+  for (const text of ["User-agent: *\n", "User-agent: GPTBot\n", "User-agent: ClaudeBot\n", "\nAllow: /\n", "\nSitemap: https://dcruzguitars.com/sitemap.xml\n"]) assert.ok(robots.includes(text), text);
+  assert.ok(!robots.includes("Disallow"));
+
+  const html = await page();
+  const business = businessOf(html);
+  assert.deepEqual([business.name, business.address.addressLocality, business.address.addressRegion, business.address.addressCountry], ["D'Cruz Guitars", "Belleville", "Ontario", "CA"]);
+  assert.ok(html.includes(business.email));
+  assert.ok(business.makesOffer.length && business.makesOffer.every((o) => html.includes(`id="${o.url.split("#")[1]}"`) && !o.availability));
+  assert.ok(!("areaServed" in business) && !("telephone" in business) && !("sameAs" in business), "nothing the site doesn't say");
+  for (const tag of ['rel="canonical" href="https://dcruzguitars.com/"', 'property="og:title"', 'property="og:image"', 'name="description"']) assert.ok(html.includes(tag), tag);
 });

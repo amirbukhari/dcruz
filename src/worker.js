@@ -2,7 +2,7 @@
 import DEFAULTS from "./default.json";
 import { chat } from "./assistant.js";
 import { draftForPreview, isLink } from "./content.js";
-import { renderNotFound, renderPage, renderPreview, renderPreviewTheme, renderSitemap, renderTheme } from "./render.js";
+import { renderNotFound, renderPage, renderPreview, renderPreviewTheme, renderRobots, renderSitemap, renderTheme } from "./render.js";
 import {
   allowAttempt, clearAttempts, createSession, currentAdmin, isAllowed, isConfigured, verifyIdToken,
 } from "./auth.js";
@@ -49,6 +49,7 @@ export default {
         return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
       }
       if (path === "/theme.css") return await theme(env);
+      if (path === "/robots.txt") return robots();
       if (path === "/sitemap.xml") return await sitemap(env);
       if (path.startsWith("/media/")) return await media(request, env, ctx, path.slice(7));
       return await page(request, env, url);
@@ -95,6 +96,10 @@ async function theme(env) {
     headers: { ...BASE_HEADERS, "Content-Type": "text/css; charset=utf-8", "Cache-Control": "public, max-age=0, must-revalidate" },
   });
 }
+
+const robots = () => new Response(renderRobots(), {
+  headers: { ...BASE_HEADERS, "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=0, must-revalidate" },
+});
 
 async function sitemap(env) {
   const stored = await latest(env);

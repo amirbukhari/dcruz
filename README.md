@@ -23,6 +23,10 @@ Edits save to a draft as you type, shown in the preview beside the form. **Publi
 draft on the site; **Discard draft** goes back to what is published. Scripts in custom HTML are
 blocked by the page's CSP.
 
+**Search:** `/robots.txt` (search and AI crawlers welcome) and `/sitemap.xml` (published pages) are made by the
+Worker. Each page gets its title, description, canonical, Open Graph and LocalBusiness data from the
+stored content, with only facts the page shows (`structuredData` in `src/render.js`).
+
 **History:** each publish is a full copy in the `content` table, and each draft change a full copy in
 `edits`, with who, when and what changed. Typing in one field, with pauses under five minutes, is
 kept as one edit. Nothing is ever deleted: restoring or republishing adds a new entry on top.

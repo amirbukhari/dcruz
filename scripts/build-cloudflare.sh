@@ -4,16 +4,16 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Allowlist: only the site's own files are ever published.
+# Allowlist: only the site's own files are ever published. The Worker makes robots.txt and sitemap.xml.
 SITE_FILES=(index.html 404.html styles.css script.js favicon.ico favicon.svg
-            robots.txt sitemap.xml site.webmanifest assets admin)
+            site.webmanifest assets admin)
 
 rm -rf dist
 mkdir dist
 cp -r "${SITE_FILES[@]}" dist/
 rm -rf dist/assets/logo-playground  # design scratch, not part of the site
 
-TEXT_FILES=(dist/*.html dist/*.css dist/*.js dist/*.txt dist/*.xml dist/*.webmanifest)
+TEXT_FILES=(dist/*.html dist/*.css dist/*.js dist/*.webmanifest)
 sed -i -e 's|https://amirbukhari\.github\.io/dcruz/|https://dcruzguitars.com/|g' \
        -e 's|/dcruz/|/|g' "${TEXT_FILES[@]}"
 

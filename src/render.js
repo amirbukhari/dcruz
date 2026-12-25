@@ -307,22 +307,30 @@ function linker(page, pages, guitars) {
 
 /* ---------- the page ---------- */
 
-function structuredData(source, c) {
+/** The business for search engines. Only what visitors can read: `main` is the drawn page. */
+function structuredData(source, c, main, guitars) {
   const data = JSON.parse(source);
-  const guitars = byPrice(visible(c));
-  data.email = c.contact.email;
-  if (c.contact.phone) data.telephone = c.contact.phone;
-  if (c.contact.social.length) data.sameAs = c.contact.social.map((s) => s.link);
-  if (guitars.length) data.priceRange = `${money(guitars[0].price)}–${money(guitars.at(-1).price)}`;
-  else delete data.priceRange;
-  data.makesOffer = guitars.map((g) => ({
+  const [locality, region, country] = c.contact.location.split(",").map((part) => part.trim());
+  const put = (key, value) => { if (value) data[key] = value; else delete data[key]; };
+  put("description", c.pages[0].description);
+  put("email", c.contact.email);
+  put("telephone", c.contact.phone);
+  put("address", locality && {
+    "@type": "PostalAddress",
+    addressLocality: locality,
+    ...(region && { addressRegion: region }),
+    ...(country && { addressCountry: country === "Canada" ? "CA" : country }),
+  });
+  put("sameAs", c.contact.social.length && c.contact.social.map((s) => s.link));
+  if (!/Phil D(’|&#39;)Cruz/.test(main)) delete data.founder;
+  put("priceRange", guitars.length && `${money(guitars[0].price)}–${money(guitars.at(-1).price)}`);
+  put("makesOffer", guitars.length && guitars.map((g) => ({
     "@type": "Offer",
     priceCurrency: "CAD",
     price: String(g.price),
-    availability: "https://schema.org/InStock",
-    url: `${ORIGIN}/#${g.id}`,
-    itemOffered: { "@type": "Product", name: g.name, image: absolute(g.photo.src) },
-  }));
+    url: `${ORIGIN}${g.path}#${g.id}`,
+    itemOffered: { "@type": "Product", name: g.name, description: g.description, image: absolute(g.photo.src) },
+  })));
   return JSON.stringify(data, null, 1).replace(/</g, "\\u003c");
 }
 
@@ -390,18 +398,20 @@ export function renderPage(template, page, { rev, content: c }, headers, isLink,
   const hero = sections.find((s) => s.type === "hero");
   const heroImage = hero?.showGuitars && guitars.length ? guitars[0].hero || guitars[0].photo : null;
 
+  const offers = sections.some((s) => s.type === "guitars") ? byPrice(guitars).map((g) => ({ ...g, path: pagePath(page) })) : [];
+
   let jsonLd = "";
   const rewriter = brand(new HTMLRewriter(), c.theme, preview || `/theme.css?v=${rev}`)
     .on("title", { element: (el) => { el.setInnerContent(page.title); } })
-    .on('meta[name="description"], meta[property="og:description"], meta[name="twitter:description"]', setAttr("content", page.description))
+    .on('meta[name="description"], meta[property="og:description"], meta[name="twitter:description"]', page.description ? setAttr("content", page.description) : remove)
     .on('meta[property="og:title"], meta[name="twitter:title"]', setAttr("content", shareTitle))
     .on('link[rel="canonical"]', setAttr("href", canonical))
     .on('meta[property="og:url"]', setAttr("content", canonical))
     .on('link[rel="preload"][as="image"]', heroImage ? setAttr("href", heroImage.src) : remove)
-    .on('script[type="application/ld+json"]', page.slug ? remove : {
+    .on('script[type="application/ld+json"]', {
       text(chunk) {
         jsonLd += chunk.text;
-        if (chunk.lastInTextNode) chunk.replace(structuredData(jsonLd, c), html);
+        if (chunk.lastInTextNode) chunk.replace(structuredData(jsonLd, c, main, offers), html);
         else chunk.remove();
       },
     })
@@ -527,6 +537,17 @@ export const renderPreviewTheme = (c) =>
 /* the editor sets this class while a click opens the matching form */
 .click-to-edit * { cursor: pointer !important; }
 .click-to-edit body *:hover:not(:has(:hover)) { outline: 3px solid #edc37f !important; outline-offset: 3px; }`;
+
+// Named as well as covered by *, so it is plain that AI search and assistants are welcome.
+const CRAWLERS = ["Googlebot", "Bingbot", "DuckDuckBot", "Applebot", "GPTBot", "OAI-SearchBot", "ChatGPT-User", "ClaudeBot", "Claude-SearchBot",
+  "Claude-User", "PerplexityBot", "Perplexity-User", "Google-Extended", "Applebot-Extended", "Meta-ExternalAgent", "Amazonbot", "CCBot"];
+
+/** Unpublished pages are not named here: they are a 404. /admin answers with noindex. */
+export const renderRobots = () => `${["*", ...CRAWLERS].map((name) => `User-agent: ${name}`).join("\n")}
+Allow: /
+
+Sitemap: ${ORIGIN}/sitemap.xml
+`;
 
 export function renderSitemap({ savedAt, content }) {
   const guitars = visible(content);
