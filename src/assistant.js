@@ -11,6 +11,8 @@ import { findReplace } from "./replace.js";
 import { Problem, working, writeDraft } from "./versions.js";
 
 const MODELS = ["@cf/deepseek-ai/deepseek-v4.1-flash-1214", "@cf/zai-org/glm-5.3"]; // the second steps in when the first fails
+// Every model call goes through this AI Gateway, which holds the monthly spend cap. Never call around it.
+const GATEWAY = { id: "dcruzguitars-assistant", skipCache: true };
 const PATIENCE = 60_000; // ms for one model call
 // Not usage limits: how much anyone uses this is never counted or capped here.
 const STUCK_AFTER = 50; // model calls for one message; only a model going in circles gets there
@@ -293,13 +295,17 @@ function runTool(state, call, ctx) {
 
 /* ---------- the conversation ---------- */
 
+class BudgetReached extends Error {}
+/** The gateway refuses with 429 at the spend cap; other 429s are only a matter of trying again. */
+const overBudget = (err) => /\b2045\b|spend(ing)? (limit|cap)|budget/i.test(String(err?.message));
+
 async function ask(env, messages, tool_choice = "auto") {
   let problem;
   for (const model of MODELS) {
     let timer;
     try {
       const response = await Promise.race([
-        env.AI.run(model, { messages, tools: SPECS, tool_choice, max_completion_tokens: REPLY_TOKENS, temperature: 0.2 }),
+        env.AI.run(model, { messages, tools: SPECS, tool_choice, max_completion_tokens: REPLY_TOKENS, temperature: 0.2 }, { gateway: GATEWAY }),
         new Promise((_, fail) => { timer = setTimeout(() => fail(new Error("too slow")), PATIENCE); }),
       ]);
       const choice = response?.choices?.[0];
@@ -311,6 +317,7 @@ async function ask(env, messages, tool_choice = "auto") {
       return { calls, text, usage: response.usage };
     } catch (err) {
       console.error("assistant", model, err);
+      if (overBudget(err)) throw new BudgetReached(); // the backup model draws on the same budget
       problem = err;
     } finally {
       clearTimeout(timer);
@@ -370,6 +377,7 @@ export async function chat(env, email, version, { messages, files = [] }) {
     let changes = [];
     let reply = "";
     let retry = false;
+    let broke = false;
     let stuck = false;
     let doubted = false;
     try {
@@ -404,10 +412,12 @@ export async function chat(env, email, version, { messages, files = [] }) {
       }
     } catch (err) {
       if (err instanceof Problem) throw err;
-      retry = !stuck;
+      broke = err instanceof BudgetReached;
+      retry = !stuck && !broke;
     }
     console.log("assistant", JSON.stringify({ ...usage, changes: changes.length, stuck, retry }));
-    if (!reply && changes.length) reply = `${changes.slice(0, 5).map(quoted).join(". ")}.${retry ? " Then the AI service stopped answering. Is there anything still missing?" : ""}`;
+    if (broke) reply = `AI budget reached for this month. ${changes.length ? "What I changed so far is in the draft. " : ""}I’ll be back on the 1st. You can still change everything yourself with the list on the left.`;
+    else if (!reply && changes.length) reply = `${changes.slice(0, 5).map(quoted).join(". ")}.${retry ? " Then the AI service stopped answering. Is there anything still missing?" : ""}`;
     else if (!reply && retry) reply = "Cloudflare’s AI service is not answering right now, so nothing has changed. Shall I try again?";
     else if (!reply) reply = "Nothing has changed yet, because I’m not sure which part you mean. Which words on the site should change, and what should they say?";
     await emit({ version, hasDraft: draft.hasDraft || changes.length > 0, content: saved, changes, usage, reply, retry: retry && !changes.length });

@@ -248,6 +248,17 @@ test("the Assistant always answers with what changed or a question", async () =>
   assert.ok((await me.ask('TOOLS [["edit_section",{"section":"hero","title":"Loose *arguments*"}]]')).data.changes.length, "a section type and loose fields work too");
 });
 
+test("at the monthly cap the Assistant says so plainly, and keeps what it did", async () => {
+  const me = await editor();
+  const { status, data } = await me.ask("over budget");
+  assert.equal(status, 200);
+  assert.match(data.reply, /^AI budget reached for this month\./);
+  assert.deepEqual([data.error, data.retry, data.changes], [undefined, false, []]);
+  const half = (await me.ask("over budget halfway")).data;
+  assert.match(half.reply, /^AI budget reached for this month\. What I changed so far is in the draft/);
+  assert.equal(half.content.contact.location, "Before the cap");
+});
+
 test("find and replace covers the whole site and leaves links, tags and other words alone", async () => {
   const me = await editor();
   await me.send("POST", "discard");

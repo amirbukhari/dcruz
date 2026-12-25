@@ -14,7 +14,8 @@ globalThis.fetch = (input, init) =>
  * logo", "TOOLS [[name, args], …]" to call tools, and a few fixed phrases below; after a tool call it repeats the results.
  */
 const AI = {
-  async run(model, { messages, tools, tool_choice }) {
+  async run(model, { messages, tools, tool_choice }, options) {
+    if (options?.gateway?.id !== "dcruzguitars-assistant") throw new Error("called around the gateway");
     const answer = (message) => ({ choices: [{ message: { role: "assistant", ...message } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
     const use = (name, args) => answer({ content: null, tool_calls: [{ id: "c" + messages.length, type: "function", function: { name, arguments: JSON.stringify(args) } }] });
     const last = messages.at(-1);
@@ -24,6 +25,11 @@ const AI = {
     if (asked === "go in circles") return tool_choice === "none" ? answer({ content: "" }) : use("read", { what: "section", page: "home", section: "nowhere" });
     if (asked === "only claim it") return answer({ content: last.content.startsWith("(From the editor") ? "Which headline do you mean?" : "The headline has been updated." });
     if (asked === "break halfway") { if (steps) throw new Error("model unavailable"); return use("set_contact", { location: "Halfway" }); }
+    if (asked === "over budget" || (asked === "over budget halfway" && steps)) {
+      if (!model.includes("deepseek")) throw new Error("the backup model should not be asked");
+      throw Object.assign(new Error(steps ? "Spending limit exceeded" : "2045: Spend limit exceeded: $100 per month"), { name: "AiGatewayError" });
+    }
+    if (asked === "over budget halfway") return use("set_contact", { location: "Before the cap" });
     if (asked === "first model is down" && model.includes("deepseek")) throw new Error("model unavailable");
     if (/instead of ready to play/.test(asked)) {
       await new Promise((done) => setTimeout(done, 600)); // long enough to see that it is working

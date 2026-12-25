@@ -30,7 +30,8 @@ kept as one edit. Nothing is ever deleted: restoring or republishing adds a new 
 **Assistant:** runs on Workers AI (the `AI` binding, no API key) with DeepSeek V4.1 Flash, or GLM-5.3 when
 that fails (`MODELS` in `src/assistant.js`). It gets all wording of the site with every message, only has
 tools for the content of the site, and only changes the draft: each step is saved and shown in the preview
-while it works, as one entry in the history. The app sets no usage limits. Workers AI gives 10,000 neurons a
+while it works, as one entry in the history. The app sets no usage limits: all calls go through
+the AI Gateway `dcruzguitars-assistant`, whose policy caps spending at US$100 a month (reset on the 1st, UTC). Workers AI gives 10,000 neurons a
 day for free (reset at 00:00 UTC), then bills $0.011 per 1,000 on Workers Paid; a change uses about 400.
 
 **Who can sign in:** the Worker secret `ADMIN_EMAILS`, a comma-separated list. It is a secret
