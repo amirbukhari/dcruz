@@ -8,13 +8,13 @@ Plain HTML/CSS/JS on a Cloudflare Worker, live at https://dcruzguitars.com. Dark
 
 Sign in with Google at https://dcruzguitars.com/admin. Everything is edited there:
 
+- **Assistant**: the first screen; a chat that makes changes for you, and takes dropped pictures
 - **Pages & Sections**: add, hide or delete pages; add, reorder, hide or remove their sections (hero,
   text, photos, guitars, testimonials, contact form, custom HTML and more); the menu and footer
 - **Brand**: logo, colours, fonts
 - **Guitars**, **Contact** (details and social links), **SEO** (titles and descriptions per page)
 - **History**: every edit and every published version; preview, compare, restore, republish, or
   start over from the original site
-- **Assistant**: a chat that makes changes for you, and takes dropped pictures
 - **Help**
 
 Clicking anything in the preview opens its settings, and the search box finds a setting by name.

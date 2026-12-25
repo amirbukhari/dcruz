@@ -15,7 +15,7 @@ import { $, api, button, changeList, confirmPublish, el, heading, hint, labelled
 let content = null;
 let defaults = null; // the original site, for starting over
 let pageId = "home"; // the page being edited and previewed
-let area = "pages"; // the open part of the left navigation
+let area = "assistant"; // the open part of the left navigation
 let version = 0; // of the draft on the server
 let hasDraft = false;
 let dirty = false; // edits not yet saved to the draft
@@ -609,7 +609,7 @@ const assistant = assistantPanel({
 });
 
 const HELP = {
-  assistant: "Tell it what you want changed, such as “set this as the logo”, and drop in pictures. It only changes the draft.",
+  assistant: "The quickest way to change something. Tell it what you want, such as “set this as the logo”, and drop in pictures. It only changes the draft.",
   pages: "The words, photos and order of everything on each page, plus the menu at the top and the footer at the bottom. You can add, hide and delete pages and sections here.",
   brand: "The logo, the colours and the fonts, for the whole site at once.",
   guitars: "Every guitar with its photo, price and details. Tick “Hide from the website” when one is sold.",
@@ -620,8 +620,9 @@ const HELP = {
 const helpPanel = () => [
   heading("How it works"),
   el("ol", { className: "steps" }, ...[
-    "Change something. Click it in the preview, find it on the left, or type a word like “logo” in the search box.",
-    "It is saved as a draft right away. Only people who can sign in here see it.",
+    "Ask the Assistant for a change, in your own words. It is the first thing you see when you sign in.",
+    "Or change it yourself: click it in the preview, find it on the left, or type a word like “logo” in the search box.",
+    "Either way it is saved as a draft right away. Only people who can sign in here see it.",
     "Check the preview in Desktop and Mobile, then press Publish to put it on the website.",
     "Changed your mind? “Discard draft” goes back to what is live, and History has every older version.",
   ].map((textContent) => el("li", { textContent }))),
@@ -631,13 +632,13 @@ const helpPanel = () => [
 ];
 
 const AREAS = {
+  assistant: { label: "Assistant", detail: "Ask for a change", panel: () => assistant.nodes },
   pages: { label: "Pages & Sections", panel: pagesPanel },
   brand: { label: "Brand", detail: "Logo, colours, fonts", panel: brandPanel },
   guitars: { label: "Guitars", panel: guitarsPanel },
   contact: { label: "Contact", panel: () => [fields(CONTACT, content.contact)] },
   seo: { label: "SEO", detail: "Google and sharing", panel: seoPanel },
   history: { label: "History", detail: "Old versions, undo", panel: historyArea },
-  assistant: { label: "Assistant", detail: "Ask for a change", panel: () => assistant.nodes },
   help: { label: "Help", panel: helpPanel },
 };
 

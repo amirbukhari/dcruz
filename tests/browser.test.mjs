@@ -88,15 +88,19 @@ after(async () => {
   rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
 });
 
-test("the guide shows once, and the navigation names every area", async () => {
+test("the editor opens on the Assistant, the guide shows once, and the navigation names every area", async () => {
   assert.equal(await run(`!document.getElementById("guide").hidden`), true);
+  assert.equal(await area(), "assistant");
+  assert.ok(await run(`document.querySelector(".dropzone textarea").checkVisibility()`), "the chat is there");
   await shot("1-first-run");
   await run(`document.getElementById("guideDone").click()`);
   await run(`window.stale = true`);
   await call("Page.reload");
   await until(`!window.stale && ${FRAME}?.querySelector(".brand-logo") && document.getElementById("guide").hidden`);
+  assert.equal(await area(), "assistant");
+  await shot("1-landing");
   assert.deepEqual(await run(`[...document.querySelectorAll("#areas button span")].map((s) => s.textContent)`),
-    ["Pages & Sections", "Brand", "Guitars", "Contact", "SEO", "History", "Assistant", "Help"]);
+    ["Assistant", "Pages & Sections", "Brand", "Guitars", "Contact", "SEO", "History", "Help"]);
   for (const name of ["brand", "guitars", "contact", "seo", "history", "assistant", "help", "pages"]) {
     await run(`document.querySelector('#areas [data-area="${name}"]').click()`);
     assert.ok(await run(`document.getElementById("fields").childElementCount > 0`), name);
