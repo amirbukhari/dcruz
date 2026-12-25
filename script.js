@@ -207,12 +207,12 @@
   function initSpy() {
     const navLinks = $$(".nav-links a");
     const spySections = navLinks
-      .map((link) => document.querySelector(link.getAttribute("href")))
+      .map((link) => link.getAttribute("href"))
+      .filter((href) => href.startsWith("#"))
+      .map((href) => document.getElementById(href.slice(1)))
       .filter(Boolean);
     // Sections without a nav entry clear the highlight instead of leaving it stale.
-    const clearSections = ["top", "promise", "partners", "enquire"]
-      .map((id) => document.getElementById(id))
-      .filter(Boolean);
+    const clearSections = $$("main > section[id]").filter((s) => !spySections.includes(s));
     if (!("IntersectionObserver" in window) || !spySections.length) return;
 
     const setActive = (id) => {
@@ -338,6 +338,8 @@
     const feature = $("#guitars .feature");
     const filterCount = $("#filterCount");
     const baseTitle = document.title;
+    const heading = $("#catalogueHeading");
+    const baseHeading = heading ? heading.innerHTML : "";
     if (!filterBtns.length || !catCards.length) return;
 
     const countFor = (f) =>
@@ -382,8 +384,10 @@
       // (aria-checked + the count above update immediately as selection feedback.)
       const commitMeta = () => {
         document.title = f === "all" || !TITLES[f] ? baseTitle : TITLES[f] + " — D'Cruz Guitars";
-        const heading = $("#catalogueHeading");
-        if (heading) heading.textContent = f === "all" || !TITLES[f] ? "The catalogue." : TITLES[f] + ".";
+        if (heading) {
+          if (f === "all" || !TITLES[f]) heading.innerHTML = baseHeading;
+          else heading.textContent = TITLES[f] + ".";
+        }
         if (updateURL && "replaceState" in history) {
           const url = f === "all" ? location.pathname + location.hash : location.pathname + "?filter=" + f + location.hash;
           history.replaceState(history.state, "", url);

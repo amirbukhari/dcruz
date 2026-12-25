@@ -1,6 +1,7 @@
 // dcruzguitars.com — public page rendered from stored content, plus the /admin editor.
-import { renderHome, renderPreview, renderPreviewTheme, renderSitemap, renderTheme } from "./render.js";
-import { cleanContent, draftForPreview, InvalidContent } from "./content.js";
+import DEFAULTS from "./default.json";
+import { cleanContent, draftForPreview, InvalidContent, isLink } from "./content.js";
+import { renderNotFound, renderPage, renderPreview, renderPreviewTheme, renderSitemap, renderTheme } from "./render.js";
 import {
   allowAttempt, clearAttempts, createSession, currentAdmin, isAllowed, isConfigured, verifyIdToken,
 } from "./auth.js";
@@ -44,15 +45,14 @@ export default {
       if (request.method !== "GET" && request.method !== "HEAD") {
         return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
       }
-      if (path === "/") return await home(env, url);
-      if (path === "/theme.css") return await theme(env);
-      if (path === "/sitemap.xml") return await sitemap(env, url);
+            if (path === "/theme.css") return await theme(env);
+      if (path === "/sitemap.xml") return await sitemap(env);
       if (path.startsWith("/media/")) return await media(request, env, ctx, path.slice(7));
+      return await page(request, env, url);
     } catch (err) {
       console.error(path, err);
       return new Response("Something went wrong. Please try again.", { status: 500, headers: BASE_HEADERS });
     }
-    return env.ASSETS.fetch(request);
   },
 };
 
@@ -61,38 +61,49 @@ export default {
 /** What visitors see. Nothing on the public side reads the draft table. */
 async function latest(env) {
   const row = await env.DB.prepare("SELECT rev, json, saved_at FROM content ORDER BY rev DESC LIMIT 1").first();
-  return row && { rev: row.rev, savedAt: row.saved_at, content: JSON.parse(row.json) };
+  const content = row && JSON.parse(row.json);
+  // Until something is published from the section editor, the site is the default layout.
+  if (content?.version !== 2) return { rev: 0, savedAt: "2026-12-25", content: DEFAULTS };
+  return { rev: row.rev, savedAt: row.saved_at, content };
 }
 
-async function home(env, url) {
-  const template = await env.ASSETS.fetch(new URL("/", url));
-  const headers = {
-    ...BASE_HEADERS,
-    "Content-Type": "text/html; charset=utf-8",
-    "Cache-Control": "public, max-age=0, must-revalidate",
-    "Content-Security-Policy": "frame-ancestors 'none'",
-  };
-  const html = await template.text();
-  let stored = null;
+const PAGE_HEADERS = {
+  ...BASE_HEADERS,
+  "Content-Type": "text/html; charset=utf-8",
+  "Cache-Control": "public, max-age=0, must-revalidate",
+  "Content-Security-Policy": "frame-ancestors 'none'",
+};
+const template = async (env, url) => (await env.ASSETS.fetch(new URL("/", url))).text();
+
+/** A page the admin made, a static file, or the 404 page. */
+async function page(request, env, url) {
+  let stored;
   try {
     stored = await latest(env);
   } catch (err) {
-    console.error("content store unavailable, serving the built page", err);
+    console.error("content store unavailable, serving the built files", err);
+    return env.ASSETS.fetch(request);
   }
-  if (!stored) return new Response(html, { headers });
-  return renderHome(html, stored, headers);
+  const path = url.pathname.slice(1);
+  const found = stored.content.pages.find((p) => p.slug === path && !p.hidden);
+  if (found) return renderPage(await template(env, url), found, stored, PAGE_HEADERS, isLink);
+  if (path.endsWith("/") && stored.content.pages.some((p) => p.slug && `${p.slug}/` === path && !p.hidden)) {
+    return new Response(null, { status: 301, headers: { ...BASE_HEADERS, Location: `/${path.slice(0, -1)}${url.search}` } });
+  }
+  const asset = await env.ASSETS.fetch(request);
+  if (asset.status !== 404 || !asset.headers.get("Content-Type")?.startsWith("text/html")) return asset;
+  return renderNotFound(asset, stored);
 }
 
 async function theme(env) {
   const stored = await latest(env);
-  return new Response(stored ? renderTheme(stored.content) : "", {
+  return new Response(renderTheme(stored.content), {
     headers: { ...BASE_HEADERS, "Content-Type": "text/css; charset=utf-8", "Cache-Control": "public, max-age=0, must-revalidate" },
   });
 }
 
-async function sitemap(env, url) {
+async function sitemap(env) {
   const stored = await latest(env);
-  if (!stored) return env.ASSETS.fetch(new URL("/sitemap.xml", url));
   return new Response(renderSitemap(stored), {
     headers: { ...BASE_HEADERS, "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=0, must-revalidate" },
   });
@@ -157,7 +168,7 @@ async function admin(request, env, url) {
 
   const email = await currentAdmin(request, env);
   if (route === "GET state") {
-    if (email) return json({ email, ...(await working(env)) });
+    if (email) return json({ email, defaults: DEFAULTS, ...(await working(env)) });
     if (!isConfigured(env)) return json({ configured: false });
     const nonce = crypto.randomUUID();
     return json({ configured: true, clientId: env.GOOGLE_CLIENT_ID.trim(), nonce }, 200, {
@@ -273,32 +284,37 @@ async function preview(request, env, url) {
   if (url.pathname.endsWith(".css")) {
     return new Response(renderPreviewTheme(content), { headers: { ...headers, "Content-Type": "text/css; charset=utf-8" } });
   }
-  const template = await env.ASSETS.fetch(new URL("/", url));
-  return renderPreview(await template.text(), content, {
+  const wanted = content.pages.find((p) => p.id === url.searchParams.get("page")) || content.pages[0];
+  return renderPreview(await template(env, url), wanted, content, {
     ...headers,
     "Content-Type": "text/html; charset=utf-8",
     "Content-Security-Policy": "frame-ancestors 'self'",
-  });
+  }, isLink);
 }
 
-function sniffImage(b) {
+function sniffFile(b) {
   const ascii = (from, to) => String.fromCharCode(...b.subarray(from, to));
   if (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return ["image/webp", "webp"];
   if (b[0] === 0x89 && ascii(1, 4) === "PNG") return ["image/png", "png"];
+  if (ascii(0, 4) === "wOF2") return ["font/woff2", "woff2"];
   if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return ["image/jpeg", "jpg"];
   return null;
 }
 
 async function uploadPhoto(request, env, url) {
-  const tooBig = () => json({ error: "That photo is too large." }, 413);
+  const tooBig = () => json({ error: "That file is too large." }, 413);
   if (Number(request.headers.get("Content-Length")) > MAX_PHOTO_BYTES) return tooBig();
   const data = await request.arrayBuffer();
   if (data.byteLength > MAX_PHOTO_BYTES) return tooBig();
-  const kind = sniffImage(new Uint8Array(data));
-  if (!kind) return json({ error: "Use a JPEG, PNG or WebP photo." }, 415);
+  const kind = sniffFile(new Uint8Array(data));
+  if (!kind) return json({ error: "Use a JPEG, PNG or WebP photo, or a .woff2 font." }, 415);
+  const name = `${crypto.randomUUID()}.${kind[1]}`;
+  if (kind[1] === "woff2") {
+    await putPhoto(env, name, kind[0], data);
+    return json({ src: `/media/${name}` }, 201);
+  }
   const [width, height] = ["w", "h"].map((k) => Number(url.searchParams.get(k)));
   if (![width, height].every((n) => Number.isInteger(n) && n > 0 && n <= 6000)) return json({ error: "Bad request." }, 400);
-  const name = `${crypto.randomUUID()}.${kind[1]}`;
   await putPhoto(env, name, kind[0], data);
   return json({ src: `/media/${name}`, width, height }, 201);
 }

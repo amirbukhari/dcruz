@@ -8,7 +8,7 @@
   <title>Site editor — D'Cruz Guitars</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/admin/admin.css">
-  <script src="/admin/admin.js" defer></script>
+  <script type="module" src="/admin/admin.js"></script>
 </head>
 <body>
   <main>
@@ -28,8 +28,9 @@
           <a href="/" target="_blank" rel="noopener">View site</a>
           <button type="button" id="logout">Sign out</button>
         </header>
-        <nav aria-label="Sections" id="sections"></nav>
+        <nav aria-label="Editor" id="tabs"></nav>
         <div id="fields"></div>
+        <datalist id="links"></datalist>
         <footer class="savebar">
           <p class="message" id="saveMessage" role="status"></p>
           <button type="button" id="showPreview" class="narrow">Preview</button>

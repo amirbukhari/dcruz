@@ -1,0 +1,533 @@
+{
+ "version": 2,
+ "theme": {
+  "bg": "#0e0b07",
+  "panel": "#16110c",
+  "surface": "#1c1610",
+  "surface2": "#221a12",
+  "text": "#f7f1e5",
+  "muted": "#b0a086",
+  "accent": "#cfa063",
+  "accentStrong": "#edc37f",
+  "headingFont": "fraunces",
+  "bodyFont": "inter",
+  "fontFile": "",
+  "logo": null
+ },
+ "site": {
+  "menu": [
+   {
+    "label": "Why D’Cruz",
+    "link": "#why"
+   },
+   {
+    "label": "Guitars",
+    "link": "#guitars"
+   },
+   {
+    "label": "The Build",
+    "link": "#build"
+   },
+   {
+    "label": "About",
+    "link": "#about"
+   }
+  ],
+  "buttonLabel": "Start your build",
+  "buttonLink": "#enquire",
+  "buttonShort": "Build"
+ },
+ "footer": {
+  "tag": "Custom electric guitars & partscasters.\nBuilt and set up in Belleville, Ontario.",
+  "heading": "D’Cruz Guitars",
+  "privacy": "No cookies, no analytics, no tracking — nothing about your visit is stored.",
+  "base": "Custom builds & partscasters · Belleville, ON"
+ },
+ "contact": {
+  "email": "hello@dcruzguitars.com",
+  "phone": "",
+  "location": "Belleville, Ontario, Canada",
+  "services": "Setups · Repairs · Custom builds",
+  "social": []
+ },
+ "guitars": [
+  {
+   "id": "g-001",
+   "name": "D’Cruz Custom 001",
+   "category": "custom",
+   "tag": "Flagship Custom",
+   "price": 1900,
+   "description": "A surf-green S-style — a fully bespoke build, hand-wired and voiced to your spec from body to electronics. The top of what a D’Cruz can be.",
+   "specs": [
+    "Fully bespoke, built to order",
+    "Surf-green S-style body",
+    "Handwound pickups & custom wiring",
+    "Hand-finished professional setup"
+   ],
+   "finish": "Surf Green",
+   "swatch": "#93cfae",
+   "swatch2": "",
+   "glow": "#7fd0a6",
+   "cardGlow": "",
+   "photo": {
+    "src": "assets/guitar-green.webp",
+    "width": 316,
+    "height": 951,
+    "small": {
+     "src": "assets/guitar-green-sm.webp",
+     "width": 199
+    }
+   },
+   "hero": {
+    "src": "assets/hero/guitar-green.webp",
+    "width": 363,
+    "height": 951
+   },
+   "alt": "D’Cruz Custom 001, surf-green S-style electric guitar",
+   "featured": true,
+   "hidden": false
+  },
+  {
+   "id": "g-yellow",
+   "name": "D’Cruz Partscaster — Sonic Yellow",
+   "category": "partscaster",
+   "tag": "Partscaster",
+   "price": 700,
+   "description": "A yellow Warmoth body loaded with Carparelli handwound pickups and wired for versatility — high-output, snappy, built to gig.",
+   "specs": [
+    "One-piece wide-vintage maple neck",
+    "Carparelli handwound humbuckers + mid single",
+    "Custom wiring: killswitch, master vol/tone"
+   ],
+   "finish": "Sonic Yellow",
+   "swatch": "#f2c94c",
+   "swatch2": "",
+   "glow": "#f2c94c",
+   "cardGlow": "",
+   "photo": {
+    "src": "assets/guitar-yellow.webp",
+    "width": 384,
+    "height": 1155,
+    "small": {
+     "src": "assets/guitar-yellow-sm.webp",
+     "width": 199
+    }
+   },
+   "hero": {
+    "src": "assets/hero/guitar-yellow.webp",
+    "width": 441,
+    "height": 1155
+   },
+   "alt": "D’Cruz yellow S-style partscaster with neon humbuckers",
+   "featured": false,
+   "hidden": false
+  },
+  {
+   "id": "g-003",
+   "name": "D’Cruz Custom 003",
+   "category": "custom",
+   "tag": "Custom Build",
+   "price": 900,
+   "description": "A candy-red T-style custom — built to order, hand-wired, and set up to play.",
+   "specs": [
+    "Candy-red T-style body",
+    "Built to order, hand-wired",
+    "Set up & intonated on the bench"
+   ],
+   "finish": "Candy Red",
+   "swatch": "#c0271f",
+   "swatch2": "",
+   "glow": "#d8402f",
+   "cardGlow": "",
+   "photo": {
+    "src": "assets/guitar-red.webp",
+    "width": 337,
+    "height": 966,
+    "small": {
+     "src": "assets/guitar-red-sm.webp",
+     "width": 209
+    }
+   },
+   "hero": {
+    "src": "assets/hero/guitar-red.webp",
+    "width": 369,
+    "height": 966
+   },
+   "alt": "D’Cruz Custom 003, candy-red T-style",
+   "featured": false,
+   "hidden": false
+  },
+  {
+   "id": "g-squier",
+   "name": "Squier Partscaster",
+   "category": "partscaster",
+   "tag": "Partscaster",
+   "price": 250,
+   "description": "An upgraded Squier platform, rewired and set up by hand so it plays well above its price — a dependable first or backup guitar.",
+   "specs": [
+    "Upgraded pickups & electronics",
+    "Professional setup & intonation",
+    "S-style, ready to gig"
+   ],
+   "finish": "Silver / Orange",
+   "swatch": "#cbd0d6",
+   "swatch2": "",
+   "glow": "#e8843a",
+   "cardGlow": "",
+   "photo": {
+    "src": "assets/guitar-orange.webp",
+    "width": 337,
+    "height": 964,
+    "small": {
+     "src": "assets/guitar-orange-sm.webp",
+     "width": 210
+    }
+   },
+   "hero": {
+    "src": "assets/hero/guitar-orange.webp",
+    "width": 368,
+    "height": 964
+   },
+   "alt": "D’Cruz Squier partscaster, silver with orange pickguard",
+   "featured": false,
+   "hidden": false
+  },
+  {
+   "id": "g-blackgold",
+   "name": "D’Cruz Partscaster — Black & Gold",
+   "category": "partscaster",
+   "tag": "Partscaster",
+   "price": 500,
+   "description": "A black-and-gold S-style partscaster — hand-wired and dialed in to play the moment you plug in.",
+   "specs": [
+    "S-style body, gold hardware",
+    "Hand-wired electronics",
+    "Professional setup"
+   ],
+   "finish": "Black & Gold",
+   "swatch": "#1b1b1e",
+   "swatch2": "#caa04a",
+   "glow": "#caa04a",
+   "cardGlow": "#c9a24e",
+   "photo": {
+    "src": "assets/guitar-blackgold.webp",
+    "width": 324,
+    "height": 967,
+    "small": {
+     "src": "assets/guitar-blackgold-sm.webp",
+     "width": 201
+    }
+   },
+   "hero": {
+    "src": "assets/hero/guitar-blackgold.webp",
+    "width": 369,
+    "height": 967
+   },
+   "alt": "D’Cruz black and gold S-style partscaster",
+   "featured": false,
+   "hidden": false
+  },
+  {
+   "id": "g-004",
+   "name": "D’Cruz Custom 004",
+   "category": "custom",
+   "tag": "Custom Build",
+   "price": 1900,
+   "description": "Natural maple with a tremolo — a fully bespoke build, hand-wired and voiced to your spec from body to electronics.",
+   "specs": [
+    "Fully bespoke build",
+    "Natural maple body, tremolo",
+    "Hand-finished setup"
+   ],
+   "finish": "Natural Maple",
+   "swatch": "#c79a56",
+   "swatch2": "",
+   "glow": "#d8b26a",
+   "cardGlow": "",
+   "photo": {
+    "src": "assets/guitar-maple.webp",
+    "width": 316,
+    "height": 967,
+    "small": {
+     "src": "assets/guitar-maple-sm.webp",
+     "width": 196
+    }
+   },
+   "hero": {
+    "src": "assets/hero/guitar-maple.webp",
+    "width": 369,
+    "height": 967
+   },
+   "alt": "D’Cruz Custom 004, natural maple electric with tremolo",
+   "featured": false,
+   "hidden": false
+  },
+  {
+   "id": "g-supro",
+   "name": "Supro Americana 1582 VJB",
+   "category": "vintage",
+   "tag": "Vintage",
+   "price": 1100,
+   "description": "A Supro Americana 1582 — offset body with an unmistakable vintage voice, serviced and set up to play.",
+   "specs": [
+    "Vintage offset body",
+    "Serviced & set up",
+    "One of a kind"
+   ],
+   "finish": "Supro Black",
+   "swatch": "#161719",
+   "swatch2": "",
+   "glow": "#5a6b86",
+   "cardGlow": "#6a7f9e",
+   "photo": {
+    "src": "assets/guitar-supro.webp",
+    "width": 369,
+    "height": 967,
+    "small": {
+     "src": "assets/guitar-supro-sm.webp",
+     "width": 229
+    }
+   },
+   "hero": {
+    "src": "assets/hero/guitar-supro.webp",
+    "width": 369,
+    "height": 967
+   },
+   "alt": "Supro Americana 1582 VJB, black offset electric",
+   "featured": false,
+   "hidden": false
+  }
+ ],
+ "pages": [
+  {
+   "id": "home",
+   "slug": "",
+   "hidden": false,
+   "title": "D'Cruz Guitars | Custom Electric Guitars & Partscasters — Belleville, ON",
+   "shareTitle": "D'Cruz Guitars — Custom Electric Guitars & Partscasters",
+   "description": "Custom electric guitars and partscasters, hand-wired and professionally set up in Belleville, Ontario. Browse the catalogue or start your build.",
+   "sections": [
+    {
+     "id": "top",
+     "type": "hero",
+     "hidden": false,
+     "eyebrow": "Belleville, Ontario · Handcrafted in Canada",
+     "title": "Custom electrics, *ready to play*.",
+     "lede": "D’Cruz Guitars builds partscasters and custom electric guitars from quality components — hand-wired, professionally set up, and easy to play the moment you plug in. Setups, repairs, and parts too.",
+     "buttonLabel": "Start your build",
+     "buttonLink": "#enquire",
+     "button2Label": "See the catalogue",
+     "button2Link": "#guitars",
+     "stats": [
+      {
+       "value": "CA$250+",
+       "label": "Partscasters"
+      },
+      {
+       "value": "CA$900+",
+       "label": "Custom builds"
+      },
+      {
+       "value": "{count}",
+       "label": "In the catalogue"
+      }
+     ],
+     "showGuitars": true
+    },
+    {
+     "id": "ticker",
+     "type": "ticker",
+     "hidden": false,
+     "items": [
+      "Belleville, Ontario",
+      "Partscasters from CA$250",
+      "Custom Builds CA$900–1,900",
+      "Setups & Repairs",
+      "Warmoth Bodies",
+      "Carparelli Pickups",
+      "One of a Kind"
+     ]
+    },
+    {
+     "id": "promise",
+     "type": "statement",
+     "hidden": false,
+     "title": "One builder. One bench.\n*No two alike.*",
+     "text": "Custom electric guitars, wired & set up by hand in Belleville, Ontario."
+    },
+    {
+     "id": "why",
+     "type": "features",
+     "hidden": false,
+     "eyebrow": "Why D’Cruz",
+     "title": "The guitar you’d build — if you had the bench.",
+     "lede": "One builder. Real components. Every instrument wired and set up by hand, so it plays like it costs three times as much.",
+     "items": [
+      {
+       "icon": "tag",
+       "title": "Hand-wired",
+       "text": "Every circuit soldered by hand — killswitch, master volume and tone, tidy and shielded."
+      },
+      {
+       "icon": "arrows",
+       "title": "Set up to play",
+       "text": "Action, intonation, and fretwork dialed in. It plays easily the moment you plug in."
+      },
+      {
+       "icon": "star",
+       "title": "One of a kind",
+       "text": "No two are the same. Pick a finished guitar or spec a build that’s only yours."
+      },
+      {
+       "icon": "dollar",
+       "title": "No boutique price",
+       "text": "Partscasters from CA$250, full custom builds CA$900–1,900. Real quality, fair money."
+      }
+     ],
+     "tint": true
+    },
+    {
+     "id": "guitars",
+     "type": "guitars",
+     "hidden": false,
+     "eyebrow": "The Guitars",
+     "title": "The catalogue.",
+     "lede": "From a ready-to-play partscaster — a guitar assembled from quality aftermarket parts — to a fully bespoke custom, every instrument is hand-wired and professionally set up before it ships. Each one is one of a kind.",
+     "showFilter": true,
+     "note": "Prices in Canadian dollars. Every guitar is one of a kind — the lineup changes as builds sell, and custom commissions are always welcome.",
+     "tint": false
+    },
+    {
+     "id": "build",
+     "type": "steps",
+     "hidden": false,
+     "eyebrow": "The Build",
+     "title": "Good parts, wired right, set up by hand.",
+     "lede": "A partscaster is only as good as the person putting it together. Here’s what every D’Cruz guitar goes through before it’s called finished.",
+     "items": [
+      {
+       "icon": "body",
+       "title": "Component selection",
+       "text": "Warmoth bodies, one-piece maple necks, and quality hardware — chosen so the platform is right before a single wire is soldered."
+      },
+      {
+       "icon": "pickup",
+       "title": "Handwound pickups",
+       "text": "Carparelli handwound humbuckers and singles, voiced for output and clarity — the difference between a parts guitar and a guitar with a voice."
+      },
+      {
+       "icon": "wiring",
+       "title": "Custom wiring",
+       "text": "Killswitch, master volume and tone, tidy shielded electronics — soldered by hand and wired the way you actually play."
+      },
+      {
+       "icon": "arrows",
+       "title": "Professional setup",
+       "text": "Action, intonation, and fretwork dialed in so it plays easily out of the case. Every guitar leaves set up and ready to go."
+      }
+     ],
+     "buttonLabel": "Start your build",
+     "buttonLink": "#enquire",
+     "tint": true
+    },
+    {
+     "id": "partners",
+     "type": "logos",
+     "hidden": false,
+     "eyebrow": "Built with parts from",
+     "logos": [
+      {
+       "photo": {
+        "src": "assets/logos/seymourduncan.png",
+        "width": 416,
+        "height": 102
+       },
+       "alt": "Seymour Duncan"
+      },
+      {
+       "photo": {
+        "src": "assets/logos/daddario.png",
+        "width": 438,
+        "height": 78
+       },
+       "alt": "D’Addario"
+      },
+      {
+       "photo": {
+        "src": "assets/logos/floydrose.png",
+        "width": 436,
+        "height": 92
+       },
+       "alt": "Floyd Rose"
+      },
+      {
+       "photo": {
+        "src": "assets/logos/dimarzio.png",
+        "width": 442,
+        "height": 110
+       },
+       "alt": "DiMarzio"
+      },
+      {
+       "photo": {
+        "src": "assets/logos/rotosound.png",
+        "width": 386,
+        "height": 230
+       },
+       "alt": "Rotosound"
+      },
+      {
+       "photo": {
+        "src": "assets/logos/ernieball.png",
+        "width": 402,
+        "height": 231
+       },
+       "alt": "Ernie Ball"
+      }
+     ]
+    },
+    {
+     "id": "about",
+     "type": "story",
+     "hidden": false,
+     "eyebrow": "About",
+     "title": "Built and set up in Belleville, Ontario.",
+     "body": "D’Cruz Guitars is the workshop of Phil D’Cruz in Belleville, Ontario — building custom electric guitars and partscasters, assembled from quality components, wired by hand, and professionally set up so they play easily the moment you plug in. The idea is simple: a properly built, properly set-up electric shouldn’t cost boutique money.\n\nEvery instrument — from an entry-level Squier partscaster to a fully bespoke custom — is wired and set up by hand before it leaves the bench. Need a setup, a repair, or a specific part for a project of your own? Get in touch and we’ll sort it out.",
+     "tagline": "Custom electrics, hand-wired and set up to play — without the boutique price tag.",
+     "photo": {
+      "src": "assets/dcruz-workshop.webp",
+      "width": 900,
+      "height": 900
+     },
+     "alt": "A guitar maker shaping a body at his workbench, hand tools racked on the wall behind him.",
+     "tint": true
+    },
+    {
+     "id": "words",
+     "type": "testimonials",
+     "hidden": false,
+     "eyebrow": "In Their Words",
+     "title": "Players who’ve plugged in.",
+     "lede": "What people say after a build lands in their hands.",
+     "items": [],
+     "tint": false
+    },
+    {
+     "id": "enquire",
+     "type": "contact",
+     "hidden": false,
+     "eyebrow": "Start Your Build",
+     "title": "Tell us what you want to play.",
+     "lede": "Ready-to-play partscaster, fully bespoke custom, or a setup and repair on the guitar you already own — tell us what you’re after and we’ll take it from there.",
+     "points": [
+      "Custom builds CA$900–1,900",
+      "Partscasters from CA$250",
+      "Setups, repairs & parts",
+      "Every build one of a kind"
+     ],
+     "ordering": ""
+    }
+   ]
+  }
+ ]
+}

@@ -6,11 +6,17 @@ Plain HTML/CSS/JS on a Cloudflare Worker, live at https://dcruzguitars.com. Dark
 
 ## Editing the site
 
-Sign in with Google at https://dcruzguitars.com/admin. Hero and about text, guitars and
-photos, starting prices, testimonials, ordering terms, contact details and social links are
-edited there. Edits save to a draft as you type, shown in the preview beside the form. **Publish**
-puts the draft on the site; **Discard draft** goes back to what is published. The last 50
-published versions are kept in the `content` table.
+Sign in with Google at https://dcruzguitars.com/admin. Everything is edited there:
+
+- **Pages**: add, hide or delete pages; add, reorder, hide or remove their sections (hero, text,
+  photos, guitars, testimonials, contact form, custom HTML and more); page titles and SEO descriptions
+- **Guitars**, **Menu & footer**, **Contact** (details and social links)
+- **Theme**: colours, fonts, logo
+- **Reset**: back to the original site, in whole or in part
+
+Edits save to a draft as you type, shown in the preview beside the form. **Publish** puts the
+draft on the site; **Discard draft** goes back to what is published. The last 50 published
+versions are kept in the `content` table. Scripts in custom HTML are blocked by the page's CSP.
 
 **Who can sign in:** the Worker secret `ADMIN_EMAILS`, a comma-separated list. It is a secret
 because this repo is public. Setting it replaces the whole list and takes effect right away:
@@ -39,12 +45,14 @@ Pushing to GitHub does not deploy anything.
 
 | File | Purpose |
 |---|---|
-| `index.html` | Page template (the Worker fills in the stored content): hero, catalogue, the build process, about, enquiry/commission CTA |
+| `index.html` | The original page. The Worker uses its head, header, footer and quick view as the frame for every page |
 | `styles.css` | Design system tokens + all styling (responsive, dark, reduced-motion aware) |
 | `script.js` | Sticky header, mobile nav, scroll-reveal, finish switcher, catalogue filter, quick-view lightbox, enquiry form |
 | `src/` | The Worker: page rendering, admin API, Google sign-in |
+| `src/default.json` | The default site: shown until something is published, and what Reset returns to |
 | `admin/` | The editor at `/admin` |
-| `migrations/` | D1 schema and seed content (`photos` also live in D1) |
+| `admin/schema.js` | Every section type and field, used by both the editor and the Worker. Add new ones here, plus a renderer in `src/render.js` |
+| `migrations/` | D1 schema (uploaded photos and fonts also live in D1) |
 | `.claude/skills/ui-ux-pro-max` | Installed UI/UX design skill used to generate the design system |
 
 ## URL contracts
