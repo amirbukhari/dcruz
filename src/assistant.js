@@ -416,7 +416,7 @@ export async function chat(env, email, version, { messages, files = [] }) {
       retry = !stuck && !broke;
     }
     console.log("assistant", JSON.stringify({ ...usage, changes: changes.length, stuck, retry }));
-    if (broke) reply = `AI budget reached for this month. ${changes.length ? "What I changed so far is in the draft. " : ""}I’ll be back on the 1st. You can still change everything yourself with the list on the left.`;
+    if (broke) reply = `AI budget reached for this month. ${changes.length ? "What I changed so far is in the draft. " : ""}I’ll be back on the 1st. You can still change everything yourself from the menu.`;
     else if (!reply && changes.length) reply = `${changes.slice(0, 5).map(quoted).join(". ")}.${retry ? " Then the AI service stopped answering. Is there anything still missing?" : ""}`;
     else if (!reply && retry) reply = "Cloudflare’s AI service is not answering right now, so nothing has changed. Shall I try again?";
     else if (!reply) reply = "Nothing has changed yet, because I’m not sure which part you mean. Which words on the site should change, and what should they say?";

@@ -79,6 +79,15 @@ export function select(options, value, onChange) {
   input.addEventListener("change", () => onChange(input.value));
   return input;
 }
+/** Below this the editor is one column with a menu. The same width is used in admin.css. */
+export const phone = matchMedia("(max-width: 999px)");
+/** “Take a photo”, only shown on phones and tablets. `onPick(input)` gets the input that holds the picture. */
+export function camera(onPick) {
+  const input = el("input", { type: "file", accept: "image/*", hidden: true });
+  input.setAttribute("capture", "environment");
+  input.addEventListener("change", () => onPick(input));
+  return el("span", { className: "camera" }, input, button("Take a photo", () => input.click()));
+}
 export const hint = (textContent) => el("p", { className: "hint", textContent });
 export const heading = (textContent) => el("h2", { textContent });
 export const row = (...children) => el("div", { className: "row" }, ...children);
@@ -95,7 +104,7 @@ export function confirmPublish({ title, text, changes, action }) {
     const dialog = el("dialog", {});
     const close = (result) => { dialog.close(); dialog.remove(); resolve(result); };
     dialog.append(
-      el("h2", { textContent: title, id: "dialogTitle" }), el("p", { textContent: text }),
+      el("h2", { textContent: title, id: "dialogTitle", ...(phone.matches && { tabIndex: -1, autofocus: true }) }), el("p", { textContent: text }),
       ...(changes ? [changes] : []),
       labelled("Note for the history (optional)", note, "For example “Christmas prices”. Only shown in this editor."),
       row(button(action, () => close({ note: note.value }), "primary"), button("Cancel", () => close(null))),

@@ -10,7 +10,7 @@ import { historyPanel } from "./history.js";
 import { locate } from "./locate.js";
 import { blank, CONTACT, FOOTER, GUITAR, PAGE, SECTIONS, SITE, THEME } from "./schema.js";
 import { search } from "./search.js";
-import { $, api, button, changeList, confirmPublish, el, heading, hint, labelled, row, say, select, statusLine, stream } from "./ui.js";
+import { $, api, button, camera, changeList, confirmPublish, el, heading, hint, labelled, phone, row, say, select, statusLine, stream } from "./ui.js";
 
 let content = null;
 let defaults = null; // the original site, for starting over
@@ -76,7 +76,7 @@ const frames = [0, 1].map(() => el("iframe", { title: "Preview" }));
 let front = 0;
 let loading = false;
 let stale = false;
-let previewWidth = 1280;
+let previewWidth = phone.matches ? 390 : 1280;
 let newPage = true; // start at the top instead of keeping the scroll position
 let scrollTarget = "";
 
@@ -135,7 +135,7 @@ $("clickMode").addEventListener("change", () => { clickToEdit = $("clickMode").c
 /** Shows an older version (or with null the draft again) in the preview. */
 function view(name, title, bringUp) {
   const next = name ? { name, title, live: false } : null;
-  if (bringUp) showPreview(true);
+  if (bringUp) show("preview");
   if (!next && !viewing) return;
   if (next && viewing?.name === name && !viewing.live) return;
   viewing = next;
@@ -168,17 +168,55 @@ function fitPreview() {
 $("stage").append(...frames);
 new ResizeObserver(fitPreview).observe($("stage"));
 const sizes = [...document.querySelectorAll("[data-width]")];
-sizes.forEach((b) => b.addEventListener("click", () => {
-  previewWidth = Number(b.dataset.width);
-  sizes.forEach((other) => other.setAttribute("aria-pressed", String(other === b)));
+function setWidth(width) {
+  previewWidth = width;
+  sizes.forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.width) === width)));
   fitPreview();
-}));
-const showPreview = (on) => {
-  document.body.classList.toggle("previewing", on);
-  $(on ? "hidePreview" : "showPreview").focus();
-};
-$("showPreview").addEventListener("click", () => showPreview(true));
-$("hidePreview").addEventListener("click", () => showPreview(false));
+}
+sizes.forEach((b) => b.addEventListener("click", () => setWidth(Number(b.dataset.width))));
+setWidth(previewWidth);
+
+/* ---------- phones: one thing on screen at a time ---------- */
+
+/** what: "editor", "preview" or "menu". On a wide screen all three are always there. */
+function show(what) {
+  if (!phone.matches) what = "editor";
+  document.body.classList.toggle("previewing", what === "preview");
+  document.body.classList.toggle("menu-open", what === "menu");
+  $("menuToggle").setAttribute("aria-expanded", String(what === "menu"));
+  $("showEditor").setAttribute("aria-pressed", String(what === "editor"));
+  $("showPreview").setAttribute("aria-pressed", String(what === "preview"));
+  $("editor").inert = what !== "editor"; // covered
+}
+$("menuToggle").addEventListener("click", () => show(document.body.classList.contains("menu-open") ? "editor" : "menu"));
+$("showEditor").addEventListener("click", () => show("editor"));
+$("showPreview").addEventListener("click", () => show("preview"));
+addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !document.body.classList.contains("menu-open") || $("search").value) return;
+  show("editor");
+  $("menuToggle").focus();
+});
+/** The search box is in the menu on a phone, and above the forms otherwise. */
+function arrange() {
+  $(phone.matches ? "menu" : "editor").prepend($("searchBox"));
+  show("editor");
+}
+phone.addEventListener("change", () => { arrange(); setWidth(phone.matches ? 390 : 1280); });
+arrange();
+
+/** Keeps the message box above the on-screen keyboard. Safari lays the page out as if there were none. */
+function fitKeyboard() {
+  const { height, offsetTop, scale } = visualViewport;
+  if (scale > 1.01) return; // zoomed in, not a keyboard
+  const typing = phone.matches && height < screen.height * 0.7 && document.activeElement.matches("input, textarea");
+  const opened = typing && !document.body.classList.contains("keyboard");
+  document.body.classList.toggle("keyboard", typing);
+  document.body.style.setProperty("--seen-height", height + "px");
+  document.body.style.setProperty("--seen-top", offsetTop + "px");
+  if (opened && area === "assistant") assistant.toEnd();
+}
+visualViewport.addEventListener("resize", fitKeyboard);
+visualViewport.addEventListener("scroll", fitKeyboard);
 
 /* ---------- form pieces ---------- */
 
@@ -256,23 +294,24 @@ async function store(file) {
 
 function photoField(f, obj) {
   const image = el("img", { alt: "" });
-  const removeButton = f.required ? null : button(f.standard ? "Use the original" : "Remove", () => { obj[f.key] = null; show(); touch(); });
-  const show = () => {
+  const removeButton = f.required ? null : button(f.standard ? "Use the original" : "Remove", () => { obj[f.key] = null; draw(); touch(); });
+  const draw = () => {
     const p = obj[f.key];
     if (p) image.src = p.src.startsWith("/") ? "/admin" + p.src : "/" + p.src;
     else if (f.standard) image.src = f.standard; // what the site shows while this is empty
     else image.removeAttribute("src");
     if (removeButton) removeButton.hidden = !p;
   };
-  show();
+  draw();
   const input = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp" });
   const status = statusLine();
-  input.addEventListener("change", () => upload(input, status, async (file) => {
+  const take = (from) => upload(from, status, async (file) => {
     setPhoto(obj, f.key, await store(file));
-    show();
-  }));
+    draw();
+  });
+  input.addEventListener("change", () => take(input));
   const wrapped = labelled(f.label, input, f.hint);
-  wrapped.append(status, ...(removeButton ? [removeButton] : []));
+  wrapped.append(camera(take), status, ...(removeButton ? [removeButton] : []));
   return el("div", { className: f.standard ? "field photo wide" : "field photo" }, image, wrapped);
 }
 
@@ -438,7 +477,7 @@ function sectionBody(section, retitle) {
   const hide = check("Hide this section", section.hidden, (on) => { section.hidden = on; retitle(); });
   return el("div", {}, type.note && hint(type.note), body, hide,
     section.type !== "ticker" && hint(`To link here, use #${section.id}`),
-    section.type === "guitars" && hint("The guitars themselves are under Guitars on the left."));
+    section.type === "guitars" && hint("The guitars themselves are under Guitars in the menu."));
 }
 
 function pagesPanel() {
@@ -593,10 +632,12 @@ function historyArea() {
 }
 
 const assistant = assistantPanel({
+  preview: () => show("preview"),
   upload: store,
   async send(messages, files, onProgress) {
     if (busy || uploads) throw new Error("Another change is still being saved. Try again in a moment.");
     let answer;
+    showGuide(false);
     await finish(async () => {
       await saveDraft();
       if (viewing) view(null);
@@ -625,7 +666,7 @@ function showChange(path) {
 }
 
 const HELP = {
-  assistant: "The quickest way to change something. Tell it what you want, such as “set this as the logo”, and drop in pictures. It only changes the draft.",
+  assistant: "The quickest way to change something. Tell it what you want, such as “set this as the logo”, and add pictures. It only changes the draft.",
   pages: "The words, photos and order of everything on each page, plus the menu at the top and the footer at the bottom. You can add, hide and delete pages and sections here.",
   brand: "The logo, the colours and the fonts, for the whole site at once.",
   guitars: "Every guitar with its photo, price and details. Tick “Hide from the website” when one is sold.",
@@ -637,7 +678,7 @@ const helpPanel = () => [
   heading("How it works"),
   el("ol", { className: "steps" }, ...[
     "Ask the Assistant for a change, in your own words. It is the first thing you see when you sign in.",
-    "Or change it yourself: click it in the preview, find it on the left, or type a word like “logo” in the search box.",
+    "Or change it yourself: click it in the preview, find it in the menu, or type a word like “logo” in the search box.",
     "Either way it is saved as a draft right away. Only people who can sign in here see it.",
     "Check the preview in Desktop and Mobile, then press Publish to put it on the website.",
     "Changed your mind? “Discard draft” goes back to what is live, and History has every older version.",
@@ -687,7 +728,7 @@ function goTo({ area: name, page, items = [], key }) {
   if (otherPage) { pageId = page; newPage = true; }
   area = name;
   items.forEach((item) => open.add(item));
-  document.body.classList.remove("previewing");
+  show("editor");
   draw();
   if (name !== "history" && viewing) view(null);
   else if (otherPage) refreshPreview();

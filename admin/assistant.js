@@ -1,10 +1,10 @@
 // The Assistant screen: a chat that edits the draft. Dropped pictures are uploaded the same
 // way as in the forms; the chat only sends their names along (src/assistant.js does the work).
-import { button, changeList, el, say, statusLine } from "./ui.js";
+import { button, camera, changeList, el, phone, say, statusLine } from "./ui.js";
 
 const IDEAS = ["Change the headline to …", "Make the gold a bit brighter", "Add a page about repairs"];
 
-/** app: { upload(file), send(messages, files, onProgress) → { reply, changes, retry } } */
+/** app: { upload(file), send(messages, files, onProgress) → { reply, changes, retry }, preview() } */
 export function assistantPanel(app) {
   let messages = [];
   let files = []; // everything dropped in this chat, in order: file1, file2, …
@@ -18,13 +18,20 @@ export function assistantPanel(app) {
   const status = statusLine();
   const input = el("textarea", { rows: 1, placeholder: "Ask for a change…" });
   input.setAttribute("aria-label", "Message");
-  const picker = el("input", { type: "file", multiple: true, accept: "image/jpeg,image/png,image/webp,.woff2", hidden: true });
+  input.enterKeyHint = "send";
+  const picker = el("input", { type: "file", multiple: true, accept: "image/jpeg,image/png,image/webp" + (phone.matches ? "" : ",.woff2"), hidden: true });
   const sendButton = button("Send", () => send(), "primary");
+  // Keeps the keyboard up, so the button does not move away under the finger.
+  sendButton.addEventListener("mousedown", (event) => event.preventDefault());
   const attach = button("+", () => picker.click(), "attach");
   attach.setAttribute("aria-label", "Attach a file");
   attach.title = "Attach a picture, or drop one anywhere";
   const fresh = button("New chat", reset, "quiet");
-  picker.addEventListener("change", () => { add([...picker.files]); picker.value = ""; });
+  const pick = (from) => { add([...from.files]); from.value = ""; };
+  picker.addEventListener("change", () => pick(picker));
+  const photo = camera(pick);
+  /** Back to typing. Not on a phone, where it would throw the keyboard over the answer. */
+  const ready = () => { if (!phone.matches) input.focus({ preventScroll: true }); };
   input.addEventListener("input", grow);
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(); }
@@ -52,7 +59,7 @@ export function assistantPanel(app) {
       button("Remove", () => { if (working) return; files = files.filter((f) => f !== file); pending--; drawChips(); }))));
   }
   function greet() {
-    bubble("them", words("Hi! Tell me what to change on the site, in your own words. You can drop pictures in too. You’ll see it in the preview, and nothing goes live until you press Publish."),
+    bubble("them", words("Hi! Tell me what to change on the site, in your own words. You can add pictures too. You’ll see it in the preview, and nothing goes live until you press Publish."),
       el("div", { className: "ideas" }, ...IDEAS.map((idea) => button(idea, () => { input.value = idea.replace("…", ""); grow(); input.focus(); }))));
   }
   function reset() {
@@ -61,7 +68,7 @@ export function assistantPanel(app) {
     log.replaceChildren();
     say(status, "");
     greet();
-    input.focus();
+    ready();
   }
 
   async function add(list) {
@@ -79,7 +86,7 @@ export function assistantPanel(app) {
       say(status, err.message, true);
     }
     lock(false);
-    input.focus();
+    ready();
   }
 
   function send() {
@@ -110,20 +117,20 @@ export function assistantPanel(app) {
       });
       typing.remove();
       if (!retry) messages.push({ role: "assistant", content: reply, changes });
-      bubble("them", words(reply), ...(changes.length ? changed(changes) : []), retry && again());
+      bubble("them", words(reply), ...(changes.length ? [...changed(changes), button("See it in the preview", app.preview, "narrow")] : []), retry && again());
     } catch (err) {
       typing.remove();
       bubble("them problem", words(err.message), again());
     }
     lock(false);
-    if (log.isConnected) input.focus();
+    if (log.isConnected) ready();
   }
 
   greet();
   const nodes = [
     log,
     el("div", { className: "dropzone" }, chips, el("div", { className: "composer" }, attach, input, sendButton), picker,
-      el("div", { className: "composer-foot" }, el("p", { className: "hint", textContent: "Enter sends, Shift+Enter starts a new line." }), fresh), status),
+      el("div", { className: "composer-foot" }, el("p", { className: "hint", textContent: "Enter sends, Shift+Enter starts a new line." }), photo, fresh), status),
   ];
-  return { nodes, add, focus: () => { log.scrollTop = log.scrollHeight; grow(); input.focus({ preventScroll: true }); } };
+  return { nodes, add, focus: () => { log.scrollTop = log.scrollHeight; grow(); ready(); }, toEnd: () => { log.scrollTop = log.scrollHeight; } };
 }

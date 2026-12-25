@@ -202,6 +202,7 @@ test("publish, then preview, compare, restore and republish from the History scr
   await press("Publish", ".savebar");
   await until(`document.querySelector("dialog")?.textContent.includes("Brand › Logo")`);
   await run(`document.querySelector("dialog input").value = "New logo"`);
+  assert.equal(await run(`document.querySelector("dialog").contains(document.activeElement) && document.activeElement.tagName`), "INPUT");
   await shot("5-publish");
   await press("Publish now", "dialog");
   await until(`document.getElementById("saveMessage").textContent.startsWith("Published")`);
@@ -244,16 +245,137 @@ test("publish, then preview, compare, restore and republish from the History scr
   assert.equal(await run(`document.querySelectorAll('[data-kind="published"] details').length`), 3);
 });
 
-test("on a phone, clicking the preview returns to the form", async () => {
-  await call("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true });
-  await run(`document.querySelector('#areas [data-area="pages"]').click()`);
-  await shot("7-phone");
-  await run(`document.querySelector('#areas [data-area="assistant"]').click()`);
-  assert.ok(await run(`document.querySelector(".dropzone textarea").getBoundingClientRect().bottom < innerHeight`), "the message box is on screen");
-  await shot("8-phone-chat");
-  assert.ok(await run(`document.documentElement.scrollWidth <= 390`), "no sideways scrolling");
-  await run(`document.getElementById("showPreview").click()`);
-  await clickPreview(".site-header .brand-logo");
-  await until(`!document.body.classList.contains("previewing")`);
-  assert.equal(await area(), "brand");
-});
+const PHONES = [[375, 812], [414, 896]];
+const size = (width, height, screenHeight = height) => call("Emulation.setDeviceMetricsOverride", { width, height, screenWidth: width, screenHeight, deviceScaleFactor: 2, mobile: true });
+const tap = (selector) => run(`(() => { const n = document.querySelector(${JSON.stringify(selector)}); if (!n.checkVisibility()) throw new Error("not visible: " + ${JSON.stringify(selector)}); n.click(); })()`);
+/** What is wrong with the screen as it is now: anything wider than the phone, or too small to tap. */
+const problems = () => run(`(() => {
+  const found = [];
+  if (document.documentElement.scrollWidth > innerWidth) found.push("page scrolls sideways: " + document.documentElement.scrollWidth);
+  for (const n of document.querySelectorAll("#workspace *, dialog *")) {
+    if (!n.checkVisibility({ visibilityProperty: true }) || n.closest(".sr-only")) continue;
+    const box = n.getBoundingClientRect(), name = n.tagName + "." + n.className + " " + (n.textContent || n.id).trim().slice(0, 40);
+    if (box.width && (box.right > innerWidth + 1 || box.left < -1) && !n.closest("#stage")) found.push("off screen: " + name);
+    if (["auto", "scroll"].includes(getComputedStyle(n).overflowX) && n.scrollWidth > n.clientWidth + 1 && n.tagName !== "TEXTAREA") found.push("scrolls sideways: " + name);
+    if (!n.matches("button, a, input, select, textarea, summary")) continue;
+    const target = n.matches("input[type=checkbox]") ? n.closest("label").getBoundingClientRect() : box;
+    if (target.height < 43.9 || target.width < 43.9) found.push("small: " + name + " " + target.width + "x" + target.height);
+  }
+  return [...new Set(found)];
+})()`);
+
+for (const [width, height] of PHONES) {
+  test(`on a ${width}x${height} phone everything fits and can be tapped`, async () => {
+    await size(width, height);
+    await run(`localStorage.removeItem("dcruz-guide-seen"); window.stale = true`);
+    await call("Page.reload");
+    await until(`!window.stale && ${FRAME}?.querySelector(".brand-logo") && true`);
+    const look = async (name) => { assert.deepEqual(await problems(), [], name); await shot(`${width}-${name}`); };
+    assert.equal(await area(), "assistant");
+    assert.equal(await run(`document.activeElement === document.querySelector(".composer textarea")`), false, "no keyboard until it is asked for");
+    await look("01-welcome");
+    // what is left between the bars of a phone's browser
+    await size(width, height - 182);
+    const at = await run(`Object.fromEntries([".guide", "#guideDone", ".chat", ".composer", ".savebar"].map((s) => { const b = document.querySelector(s).getBoundingClientRect(); return [s, [Math.round(b.top), Math.round(b.bottom)]]; }))`);
+    await shot(`${width}-01b-welcome-short`);
+    assert.ok(at[".composer"][1] <= at[".savebar"][0] + 1 && at[".savebar"][1] <= height - 182 && at["#guideDone"][1] <= at[".guide"][1] && at[".guide"][1] <= at[".composer"][0], JSON.stringify(at));
+    await size(width, height);
+    await tap("#guideDone");
+    await look("02-assistant");
+
+    await tap("#menuToggle");
+    assert.equal(await run(`document.getElementById("menuToggle").getAttribute("aria-expanded")`), "true");
+    await look("03-menu");
+    await run(`(() => { const s = document.getElementById("search"); s.value = "logo"; s.dispatchEvent(new Event("input")); })()`);
+    await look("04-search");
+    await tap("#results button");
+    assert.equal(await area(), "brand");
+    assert.equal(await run(`document.body.classList.contains("menu-open")`), false);
+
+    let step = 5;
+    for (const name of ["pages", "brand", "guitars", "contact", "seo", "history", "help"]) {
+      await tap("#menuToggle");
+      await tap(`#areas [data-area="${name}"]`);
+      if (name === "history") await until(`document.querySelector('[data-kind="edits"] details') && true`);
+      await look(`${String(step++).padStart(2, "0")}-${name}`);
+      if (name === "history") {
+        await run(`document.querySelector('[data-kind="published"] details:last-child summary').click()`);
+        await until(`document.querySelector('[data-kind="published"] details:last-child button') && true`);
+        await press("Preview", "#fields details[open]");
+        await until(`document.body.classList.contains("previewing") && document.getElementById("versions").checkVisibility()`);
+        await look("13b-history-preview");
+        await tap("#showEditor");
+        await press("Compare with live site");
+      } else {
+        // every box, and the boxes in it
+        for (let depth = 0; depth < 3; depth++) {
+          await run(`document.querySelectorAll("#fields details:not([open])").forEach((d) => { d.open = true; })`);
+          await new Promise((done) => setTimeout(done, 100));
+        }
+      }
+      if (["pages", "guitars", "history", "seo"].includes(name)) {
+        await run(`document.querySelector("#fields details[open]").scrollIntoView({ block: "start", behavior: "instant" })`);
+        await look(`${String(step++).padStart(2, "0")}-${name}-open`);
+      }
+    }
+  });
+
+  test(`on a ${width}x${height} phone the message box stays above the keyboard`, async () => {
+    await tap("#menuToggle");
+    await tap('#areas [data-area="assistant"]');
+    await run(`document.querySelector(".composer textarea").focus()`);
+    const above = async (seen) => {
+      await until(`document.body.classList.contains("keyboard")`);
+      const box = await run(`(() => { const b = document.querySelector(".composer").getBoundingClientRect(); return [b.top, b.bottom]; })()`);
+      assert.ok(box[0] > 60 && box[1] <= seen && box[1] > seen - 30, `${box} above ${seen}`);
+      assert.ok(await run(`document.querySelector(".chat").clientHeight > 150`), "room for the conversation");
+    };
+    // Android: the page gets shorter
+    await size(width, height - 340, height);
+    await above(height - 340);
+    await shot(`${width}-20-keyboard`);
+    await size(width, height);
+    await until(`!document.body.classList.contains("keyboard")`);
+    // iPhone: only the part that is seen gets shorter, and it may be moved down
+    await run(`(() => { Object.defineProperty(visualViewport, "height", { value: ${height - 400}, configurable: true }); Object.defineProperty(visualViewport, "offsetTop", { value: 50, configurable: true }); visualViewport.dispatchEvent(new Event("resize")); })()`);
+    await above(height - 400 + 50);
+    await run(`(() => { delete visualViewport.height; delete visualViewport.offsetTop; visualViewport.dispatchEvent(new Event("resize")); })()`);
+    assert.ok(await run(`document.querySelector(".savebar").getBoundingClientRect().bottom <= innerHeight && document.querySelector(".savebar").checkVisibility()`));
+  });
+
+  test(`on a ${width}x${height} phone: a photo, a request, the preview, and publishing`, async () => {
+    // one input for the gallery, one that opens the camera
+    assert.deepEqual(await run(`[...document.querySelectorAll(".dropzone input[type=file]")].map((i) => i.accept.includes("image/") && i.getAttribute("capture"))`), [null, "environment"]);
+    const { result } = await call("Runtime.evaluate", { expression: `document.querySelector(".dropzone input[capture]")` });
+    await call("DOM.setFileInputFiles", { files: [resolve("assets/og-cover.jpg")], objectId: result.objectId });
+    await until(`document.querySelector(".chips img")?.naturalWidth > 0`, "the photo from the camera");
+    assert.deepEqual(await problems(), []);
+    await shot(`${width}-21-photo`);
+    await run(`document.querySelector(".composer textarea").value = "Set this as the logo"`);
+    await tap(".composer .primary");
+    await until(`!document.querySelector(".bubble.typing") && [...document.querySelectorAll(".bubble button")].some((b) => b.textContent === "See it in the preview")`);
+    assert.deepEqual(await problems(), []);
+    await shot(`${width}-22-answer`);
+    await press("See it in the preview", ".chat");
+    await until(`${FRAME}?.querySelector(".site-header .brand-logo")?.getAttribute("src").startsWith("/admin/media/")`);
+    assert.equal(await run(`document.querySelector('[data-width="390"]').getAttribute("aria-pressed")`), "true");
+    assert.deepEqual(await problems(), []);
+    await new Promise((done) => setTimeout(done, 300));
+    await shot(`${width}-23-preview`);
+    await clickPreview(".site-header .brand-logo");
+    await until(`!document.body.classList.contains("previewing")`);
+    assert.equal(await area(), "brand");
+    const field = await call("Runtime.evaluate", { expression: `document.querySelector('[data-key="logo"] input:not([capture])')` });
+    await call("DOM.setFileInputFiles", { files: [resolve("assets/dcruz-logo-cream-sm.png")], objectId: field.result.objectId });
+    await until(`document.querySelector('[data-key="logo"] .message').textContent === "Uploaded to the draft."`);
+    await until(`document.getElementById("saveMessage").textContent.startsWith("Draft saved")`);
+    await tap("#publish");
+    await until(`document.querySelector("dialog") && true`);
+    assert.equal(await run(`document.activeElement.tagName`), "H2", "no keyboard over the dialog");
+    assert.deepEqual(await problems(), []);
+    await shot(`${width}-24-publish`);
+    await press("Cancel", "dialog");
+    await tap("#discard");
+    await until(`document.getElementById("saveMessage").textContent.startsWith("Draft discarded")`);
+  });
+}

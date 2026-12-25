@@ -162,25 +162,69 @@ button.quiet { flex: none; border-color: transparent; color: var(--muted); font-
   #workspace { display: grid; grid-template-columns: 190px minmax(360px, 2fr) 3fr; }
   .side { position: sticky; top: 0; display: flex; flex-direction: column; height: 100vh; overflow: auto; border: 0; border-right: 1px solid var(--border); }
   #areas { flex-direction: column; flex-wrap: nowrap; }
+  #menu { display: contents; }
   .account { flex-direction: column; align-items: stretch; margin-top: auto; }
   #preview { position: sticky; top: 0; height: 100vh; border-left: 1px solid var(--border); }
 }
 @media (max-width: 480px) {
   .fields { grid-template-columns: 1fr; }
 }
+
+/* ---------- phones and small tablets: one column, with a menu ---------- */
 @media (max-width: 999px) {
-  #preview { position: fixed; inset: 0; z-index: 3; visibility: hidden; }
+  :root { --bar: 60px; }
+  html { scroll-padding: calc(var(--bar) + 1rem) 0 6rem; }
+  .side { position: sticky; top: 0; z-index: 4; height: var(--bar); padding: 0; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; height: 100%; padding: 0 0.75rem; }
+  .topbar [role="group"] { display: flex; }
+  .topbar [role="group"] button:first-child { border-radius: 8px 0 0 8px; }
+  .topbar [role="group"] button:last-child { border-radius: 0 8px 8px 0; margin-left: -1px; }
+  .topbar button[aria-pressed="true"], .topbar button[aria-expanded="true"] { background: var(--accent); border-color: var(--accent); color: #0e0b07; font-weight: 600; }
+
+  #menu { display: none; }
+  .menu-open #menu { display: block; position: fixed; inset: var(--bar) 0 0; padding: 0 1rem 1.5rem; overflow-y: auto; overscroll-behavior: contain; background: var(--panel); }
+  .menu-open, .previewing { overflow: hidden; }
+  #menu > strong { display: none; }
+  #searchBox { position: static; background: none; border: 0; }
+  #results { position: static; max-height: none; margin-top: 0.5rem; }
+  #areas { flex-direction: column; flex-wrap: nowrap; }
+  #areas button { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1rem; min-height: 52px; }
+  .account { margin-top: 1.25rem; }
+  .account a { display: inline-flex; align-items: center; min-height: 44px; }
+  #who { flex: 1 1 100%; order: -1; }
+
+  #preview { position: fixed; inset: var(--bar) 0 0; z-index: 3; visibility: hidden; }
   .previewing #preview { visibility: visible; }
-  .previewing { overflow: hidden; }
-  .savebar { flex-wrap: wrap; gap: 0.6rem; }
-  #workspace:has([data-area="assistant"]) { display: flex; flex-direction: column; height: 100dvh; }
-  #workspace:has([data-area="assistant"]) #editor { flex: 1; height: auto; min-height: 0; }
-  [data-area="assistant"] #panel { flex-basis: 12rem; }
-  #areas { flex-wrap: nowrap; overflow-x: auto; }
-  #areas button { flex: none; }
-  #areas small { display: none; }
-  .savebar .message { flex-basis: 100%; }
+  .previewbar { padding: 0.4rem 0.75rem; }
+  #previewTitle { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #versions { order: 1; flex: 1 1 100%; }
+  #versions button { flex: auto; padding-inline: 0.5rem; font-size: 0.875rem; }
+  .previewbar:has(#versions[hidden]) #previewTitle { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+  #editor { min-height: calc(100dvh - var(--bar)); }
+  .code { font-size: 1rem; } /* smaller text makes Safari zoom in */
+  .savebar { flex-wrap: wrap; gap: 0.5rem; padding: 0.5rem 1rem; }
+  .savebar .message { flex-basis: 100%; font-size: 0.875rem; }
+  .savebar button { flex: 1; }
+  .login a { display: inline-flex; align-items: center; min-height: 44px; }
+
+  /* the chat fills what the keyboard leaves free (fitKeyboard in admin.js) */
+  #workspace:has([data-area="assistant"]) { position: fixed; inset: var(--seen-top, 0) 0 auto; height: var(--seen-height, 100dvh); display: flex; flex-direction: column; }
+  #workspace:has([data-area="assistant"]) .side { flex: none; }
+  #workspace #editor[data-area="assistant"] { flex: 1; height: auto; min-height: 0; }
+  [data-area="assistant"] #panel { flex: 1 1 0; }
+  [data-area="assistant"] .guide { flex: 0 1 auto; margin-top: 0.5rem; padding: 0.75rem 1rem 1rem; }
+  .guide h2 { font-size: 1.25rem; }
+  /* no room for both: the guide goes away with “Got it” or the first message */
+  body:not(.keyboard) .guide:not([hidden]) ~ #panel :is(#areaTitle, .chat) { display: none; }
+  body:not(.keyboard) .guide:not([hidden]) ~ #panel .dropzone { margin-top: auto; }
+  #dialogTitle { outline: 0; } /* focused so that the keyboard stays away */
+  .composer-foot > .hint { display: none; }
+  .keyboard .savebar, .keyboard .composer-foot, .keyboard .guide, .keyboard [data-area="assistant"] h1 { display: none; }
+  .bubble { max-width: 94%; }
 }
+.camera { display: none; }
+@media (max-width: 999px), (pointer: coarse) { .camera { display: block; } }
 @media (prefers-reduced-motion: reduce) {
   .dots i { animation: none; opacity: 0.7; }
   .found { animation: none; outline: 3px solid var(--accent); outline-offset: 6px; }
