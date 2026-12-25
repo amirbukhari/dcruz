@@ -6,3 +6,4 @@ dist/
 rendered.html
 rendered-404.html
 .wrangler/
+.dev.vars*

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en-CA">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="color-scheme" content="dark">
+  <title>Site editor — D'Cruz Guitars</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/admin/admin.css">
+  <script src="/admin/admin.js" defer></script>
+</head>
+<body>
+  <main>
+    <section class="login" id="login" hidden>
+      <img src="/assets/dcruz-logo-cream-sm.png" alt="D’Cruz Guitars" width="240" height="80">
+      <h1>Sign in to edit the site</h1>
+      <div id="googleButton"></div>
+      <p class="message" id="loginMessage" role="alert"></p>
+      <p><a href="/">Back to the website</a></p>
+    </section>
+
+    <form id="editor" hidden novalidate>
+      <header class="bar">
+        <strong>Site editor</strong>
+        <span id="who"></span>
+        <a href="/" target="_blank" rel="noopener">View site</a>
+        <button type="button" id="logout">Sign out</button>
+      </header>
+      <nav aria-label="Sections" id="sections"></nav>
+      <div id="fields"></div>
+      <footer class="savebar">
+        <p class="message" id="saveMessage" role="status"></p>
+        <button type="submit" class="primary" id="save">Save and publish</button>
+      </footer>
+    </form>
+    <noscript><p class="login">The editor needs JavaScript.</p></noscript>
+  </main>
+</body>
+</html>

@@ -2,56 +2,47 @@
 
 A static marketing site for D'Cruz Guitars — custom electric guitars and partscasters, hand-wired and set up by hand in Belleville, Ontario.
 
-Plain HTML/CSS/JS with no build step. Dark editorial design (Fraunces + Inter, wood-and-brass palette) generated with the [ui-ux-pro-max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) design skill (installed at `.claude/skills/ui-ux-pro-max`).
+Plain HTML/CSS/JS on a Cloudflare Worker, live at https://dcruzguitars.com. Dark editorial design (Fraunces + Inter, wood-and-brass palette) generated with the [ui-ux-pro-max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) design skill (installed at `.claude/skills/ui-ux-pro-max`).
 
-## Preview locally
+## Editing the site
 
-```bash
-python3 -m http.server 8000
-# open http://localhost:8000
-```
+Sign in with Google at https://dcruzguitars.com/admin. Hero and about text, guitars and
+photos, starting prices, testimonials, ordering terms, contact details and social links are
+edited there and go live on save. The last 50 saves are kept in the `content` table.
 
-## Hosting on GitHub Pages
-
-A deploy workflow is included at `.github/workflows/deploy-pages.yml`. It runs automatically on every push to the default branch (and to `main`), so no merge or PR is required:
-
-1. On first run, go to **Settings → Pages** and set **Source** to **GitHub Actions** if it isn't already. The workflow can also be triggered manually from the Actions tab via "Run workflow".
-2. If a run fails with a Pages permissions error, enable Pages under **Settings → Pages** and re-run the workflow.
-
-The site will be live at `https://<owner>.github.io/dcruz/`.
-
-Every deploy is gated by CI: it validates the HTML structure and that every
-referenced asset (including `url()` targets inside `styles.css`) exists,
-boots the JS in a headless browser (smoke test), and asserts Lighthouse
-scores (accessibility / best-practices / SEO ≥ 0.95, performance ≥ 0.85,
-median of 3 runs). A red check means the deploy is blocked, not shipped broken.
-
-## Rolling back a bad deploy
-
-The deploy is a pure function of the default branch, so recovery is a git revert —
-there is no separate release to roll back:
+**Who can sign in:** the Worker secret `ADMIN_EMAILS`, a comma-separated list. It is a secret
+because this repo is public. Setting it replaces the whole list and takes effect right away:
 
 ```bash
-# revert the last deploy commit and re-publish the previous state
-git revert --no-edit HEAD
-git push            # the push re-runs the workflow and redeploys
-
-# or reset to a known-good commit if several commits are bad
-git reset --hard <good-sha>
-git push --force-with-lease
+npx wrangler secret put ADMIN_EMAILS     # then type: first@example.com, second@example.com
 ```
 
-The Actions run for the new push republishes automatically. To confirm which
-commit is currently live, check the most recent successful "Deploy to GitHub
-Pages" run in the Actions tab (the deploy URL is printed in its summary).
+**Google Client ID:** `GOOGLE_CLIENT_ID` in `wrangler.jsonc` (public; there is no client secret).
+Sign-in is refused unless both values are set.
+
+## Develop, test, deploy
+
+```bash
+npx wrangler d1 migrations apply dcruzguitars --local   # once: local database with the seed content
+npx wrangler dev                                        # http://localhost:8787
+node --test tests/admin.test.mjs                        # end-to-end tests, own throwaway database
+npx wrangler deploy                                     # publish
+npx wrangler rollback                                   # undo the last deploy (content is not affected)
+```
+
+To sign in locally, put `ADMIN_EMAILS=you@example.com` in `.dev.vars` (git-ignored).
+Pushing to GitHub does not deploy anything.
 
 ## Structure
 
 | File | Purpose |
 |---|---|
-| `index.html` | Single-page site: hero, catalogue, the build process, about, enquiry/commission CTA |
+| `index.html` | Page template (the Worker fills in the stored content): hero, catalogue, the build process, about, enquiry/commission CTA |
 | `styles.css` | Design system tokens + all styling (responsive, dark, reduced-motion aware) |
 | `script.js` | Sticky header, mobile nav, scroll-reveal, finish switcher, catalogue filter, quick-view lightbox, enquiry form |
+| `src/` | The Worker: page rendering, admin API, Google sign-in |
+| `admin/` | The editor at `/admin` |
+| `migrations/` | D1 schema and seed content (`photos` also live in D1) |
 | `.claude/skills/ui-ux-pro-max` | Installed UI/UX design skill used to generate the design system |
 
 ## URL contracts
@@ -60,27 +51,6 @@ Pages" run in the Actions tab (the deploy URL is printed in its summary).
 |---|---|
 | `?filter=partscaster` \| `custom` \| `vintage` | Restores that catalogue filter on load and scrolls to the catalogue; the filter also syncs back into the URL as you browse |
 | `#g-001`, `#g-squier`, `#g-blackgold`, `#g-yellow`, `#g-003`, `#g-supro`, `#g-004` | Jumps to (and pulses) that guitar's card; links copied while the quick-view is open reopen the quick-view |
-
-## Production headers (when moving off GitHub Pages)
-
-GitHub Pages can't set response headers, so today's CSP ships as a `<meta>` tag
-(which can't express every directive). On a host with header control, move it to
-a real `Content-Security-Policy` header and add what meta can't do:
-`frame-ancestors 'none'`, plus `Strict-Transport-Security`,
-`X-Content-Type-Options: nosniff`, and `Referrer-Policy: strict-origin-when-cross-origin`.
-Fonts are self-hosted, so no third-party origins are needed at all.
-
-### Caching
-
-The deploy stamps a short content version (`?v=<sha>`) onto `styles.css`,
-`script.js`, `site.webmanifest`, and the font `url()`s so returning visitors
-never mix old and new assets. On a host with header control, pair that with
-`Cache-Control: public, max-age=31536000, immutable` for everything under
-`/assets/` and the versioned CSS/JS, and a short (or `no-cache`) policy for the
-HTML documents themselves so a new deploy is picked up promptly. The query-string
-busting is deliberately simple; a future build step could content-hash the
-filenames instead (`styles.<hash>.css`), which busts more reliably than a query
-and lets the HTML itself stay long-lived behind an edge cache.
 
 ## Content & asset attribution
 

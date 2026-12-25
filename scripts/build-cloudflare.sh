@@ -6,11 +6,12 @@ cd "$(dirname "$0")/.."
 
 # Allowlist: only the site's own files are ever published.
 SITE_FILES=(index.html 404.html styles.css script.js favicon.ico favicon.svg
-            robots.txt sitemap.xml site.webmanifest assets)
+            robots.txt sitemap.xml site.webmanifest assets admin)
 
 rm -rf dist
 mkdir dist
 cp -r "${SITE_FILES[@]}" dist/
+rm -rf dist/assets/logo-playground  # design scratch, not part of the site
 
 TEXT_FILES=(dist/*.html dist/*.css dist/*.js dist/*.txt dist/*.xml dist/*.webmanifest)
 sed -i -e 's|https://amirbukhari\.github\.io/dcruz/|https://dcruzguitars.com/|g' \
@@ -25,8 +26,8 @@ if [ -n "$(find dist -name '.*')" ]; then
   exit 1
 fi
 
-# Leave demo-only content out of the live site. Each block is found by its "sample"
-# comment in index.html: put in the real content, delete that comment, and it ships.
+# Leave demo-only content out of the template. Real testimonials, ordering terms and
+# social links are entered at /admin, and src/render.js adds them to the page.
 perl -0pi -e '
   if (s{[ \t]*<!-- =+ TESTIMONIALS =+ -->\s*<!-- Sample testimonials.*?-->\s*<section.*?</section>\n*}{}s) {
     s{(aria-hidden="true">)06(</span>Start Your Build)}{${1}05$2};  # close the numbering gap
@@ -39,7 +40,7 @@ if grep -nE 'Marc L\.|Dave R\.|Steph M\.|<!--.*[Ss]ample' dist/index.html; then
   exit 1
 fi
 
-# Headers a <meta> CSP can't express (see README, "Production headers").
+# Headers for static files. Pages the Worker renders set their own (src/worker.js).
 cat > dist/_headers <<'HEADERS'
 /*
   Content-Security-Policy: frame-ancestors 'none'

@@ -1,11 +1,26 @@
 {
   "$schema": "https://unpkg.com/wrangler/config-schema.json",
   "name": "dcruzguitars",
+  "main": "src/worker.js",
   "compatibility_date": "2026-12-01",
   "workers_dev": false,
   "preview_urls": false,
+  "observability": { "enabled": true },
   "build": { "command": "./scripts/build-cloudflare.sh" },
-  "assets": { "directory": "./dist", "not_found_handling": "404-page" },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/", "/theme.css", "/sitemap.xml", "/media/*", "/admin", "/admin/*"]
+  },
+  "vars": {
+    // The public OAuth Client ID (no client secret is used anywhere).
+    // ADMIN_EMAILS is a Worker secret, because this repo is public. See README.
+    "GOOGLE_CLIENT_ID": "513516542701-8g2krk19motoiqstqnu0mb36vkgvkshu.apps.googleusercontent.com"
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "dcruzguitars", "database_id": "9f55eafb-4828-4e26-b189-1328a096d6a5" }
+  ],
   "routes": [
     { "pattern": "dcruzguitars.com", "custom_domain": true },
     { "pattern": "www.dcruzguitars.com", "custom_domain": true }
