@@ -92,6 +92,7 @@ function refreshPreview() {
   newPage = false;
   const next = frames[1 - front];
   next.onload = () => {
+    if (next === frames[front]) { watchClicks(next); return; } // someone followed a link inside the preview
     const from = frames[front].contentWindow;
     if (!fresh) next.contentWindow.scrollTo({ top: from.scrollY, behavior: "instant" });
     if (scrollTarget && scrollPreview(next, scrollTarget)) scrollTarget = "";

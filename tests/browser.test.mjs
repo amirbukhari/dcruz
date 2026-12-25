@@ -128,14 +128,34 @@ test("clicking other things in the preview opens their settings", async () => {
 });
 
 test("search jumps to a setting", async () => {
-  for (const [words, where, key] of [["logo", "brand", "logo"], ["phone", "contact", "phone"], ["telephone", "contact", "phone"], ["heading font", "brand", null], ["instagram", "contact", "social"], ["undo", "history", null]]) {
+  for (const [words, where, key] of [["logo", "brand", "logo"], ["phone", "contact", "phone"], ["telephone", "contact", "phone"], ["heading font", "brand", "headingFont"], ["instagram", "contact", "social"], ["undo", "history", null]]) {
     await run(`(() => { const s = document.getElementById("search"); s.value = ${JSON.stringify(words)}; s.dispatchEvent(new Event("input")); })()`);
-    if (words === "heading font") { assert.ok(await run(`document.querySelector("#results").textContent.length > 0`)); continue; }
     if (words === "logo") await shot("3-search");
     await run(`document.querySelector("#results button").click()`);
     assert.equal(await area(), where, words);
     if (key) assert.equal(await run(`document.querySelector(".found").dataset.key`), key, words);
   }
+});
+
+test("with click-to-edit off, the preview can be browsed, and stays usable", async () => {
+  await run(`document.querySelector('#areas [data-area="pages"]').click()`);
+  await press("Add a page");
+  await until(`${FRAME}?.querySelector("h1.page-title")?.textContent === "New page"`);
+  await run(`document.querySelector("#fields details summary").click()`);
+  await press("Add to the menu");
+  await run(`(() => { const s = document.querySelector("#fields select"); s.value = "home"; s.dispatchEvent(new Event("change")); })()`);
+  await until(`${FRAME}?.querySelector(".hero") && ${FRAME}.querySelector('.nav-links a[href*="page=new-page"]') && true`);
+  await run(`document.getElementById("clickMode").click()`);
+  await clickPreview('.nav-links a[href*="page=new-page"]');
+  await until(`${FRAME}?.querySelector("h1.page-title") && ${FRAME}.readyState === "complete"`);
+  await new Promise((done) => setTimeout(done, 200));
+  assert.equal(await run(`document.querySelector("#stage iframe.current").inert`), false);
+  await run(`document.getElementById("clickMode").click()`);
+  await clickPreview("h1.page-title");
+  await until(`document.activeElement.closest("[data-key]")?.dataset.key === "title"`);
+  assert.equal(await run(`document.querySelector("#fields select").value`), "new-page", "the editor follows to the page that was clicked");
+  await press("Discard draft", ".savebar");
+  await until(`document.getElementById("saveMessage").textContent.startsWith("Draft discarded")`);
 });
 
 test("a dropped picture and “set this as the logo” change the logo in the draft", async () => {

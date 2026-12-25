@@ -3,7 +3,7 @@ import { pageLabel, plain, sectionLabel } from "./edit.js";
 import { CONTACT, FOOTER, GUITAR, PAGE, SECTIONS, SITE, THEME } from "./schema.js";
 
 const ALSO = {
-  logo: "brand picture image header", fontFile: "typeface woff2 upload", headingFont: "typeface lettering headline", bodyFont: "typeface lettering text",
+  logo: "brand picture image header", fontFile: "typeface woff2 upload", title: "heading headline", headingFont: "typeface lettering heading", bodyFont: "typeface lettering text",
   phone: "telephone number call mobile", email: "mail address enquiries contact", location: "address city where", services: "setups repairs",
   social: "instagram facebook youtube tiktok links", menu: "navigation nav header links top", description: "google search summary meta",
   shareTitle: "facebook social preview", price: "cost dollars money", photo: "picture image", tag: "label badge", privacy: "cookies legal",
