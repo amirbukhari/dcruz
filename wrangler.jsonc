@@ -1,0 +1,13 @@
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "dcruzguitars",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "build": { "command": "./scripts/build-cloudflare.sh" },
+  "assets": { "directory": "./dist", "not_found_handling": "404-page" },
+  "routes": [
+    { "pattern": "dcruzguitars.com", "custom_domain": true },
+    { "pattern": "www.dcruzguitars.com", "custom_domain": true }
+  ]
+}

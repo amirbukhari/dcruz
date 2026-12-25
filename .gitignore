@@ -5,3 +5,4 @@ dist/
 .lhci/
 rendered.html
 rendered-404.html
+.wrangler/
